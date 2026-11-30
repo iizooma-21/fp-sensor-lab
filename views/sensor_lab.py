@@ -1,4 +1,10 @@
-"""Sensor Lab: choose a transducer, change its parameters, run a virtual calibration, study parameters."""
+"""FPI Temperature Sensor Lab — Sensor Lab page.
+
+Layout
+------
+  Main area:  three parameter sections + Synthesize button, then result tabs.
+  Sidebar:    empty (navigation only).
+"""
 from __future__ import annotations
 
 import numpy as np
@@ -6,118 +12,277 @@ import pandas as pd
 import streamlit as st
 from scipy import stats as t_stats
 
-from core import branding, glossary, help_ui, registry, viz
-from core.analysis import analyze_calibration, display_frame, equation_latex, fmt, inverse_equation_latex
+from core import branding, glossary, help_ui, viz
+from core.analysis import (analyze_calibration, display_frame,
+                             equation_latex, fmt, inverse_equation_latex)
 from core.base import T_REF
+from core.databases import (
+    ALL_BPF_MATERIALS, ALL_CAVITY_UM, ALL_RADII_UM,
+    CUSTOM_MATERIAL_KEY, CUSTOM_FPI_COMPANIES,
+    FRINGE_VISIBILITY_VALS, LASER_WAVELENGTHS_NM,
+    LASER_LINEWIDTH_PM, RECEIVED_POWER_UW, TIA_GAIN_KOHM,
+    TEMP_MATERIALS, matching_bpf_products, matching_laser_products,
+    matching_screen_products, ALLUXA_PRODUCTS, ANDOVER_PRODUCTS,
+    NEWPORT_PRODUCTS, LASER_PRODUCTS, SCREEN_PRODUCTS,
+)
 from core.experiment import ExperimentSettings, add_design_columns, run_experiment
+from core.sweeps import (design_row, elasticities, numeric_params,
+                          param_values, sample_designs, sweep_2d, sweep_parameter)
 from core.symbols import latex, plain
-from core.sweeps import design_row, elasticities, numeric_params, param_values, sample_designs, sweep_2d, sweep_parameter
+from core.temperature import FabryPerotTemperature
 
 PLOT_CFG = {"displaylogo": False, "toImageButtonOptions": {"format": "png", "scale": 2}}
 
 
-def show(fig):
-    st.plotly_chart(fig, width="stretch", config=PLOT_CFG, theme=None)
+def _show(fig):
+    st.plotly_chart(fig, use_container_width=True, config=PLOT_CFG, theme=None)
 
 
-st.markdown(branding.header_html("Sensor Lab", "Fabry-Perot interferometer (EFPI) pressure sensor — "
-                                                "change its parameters and watch the sensitivity, noise and calibration respond."),
-            unsafe_allow_html=True)
+# ---------------------------------------------------------------------------
+# CSS injection
+# ---------------------------------------------------------------------------
+st.markdown(branding.css("light"), unsafe_allow_html=True)
 
-# ============================================================================
-#  Sidebar: transducer, parameters, measurand range
-# ============================================================================
+# ---------------------------------------------------------------------------
+# Session state defaults
+# ---------------------------------------------------------------------------
 ss = st.session_state
-ss.setdefault("design_log", [])
-ss.setdefault("raw_log", [])
-ss.setdefault("baseline", None)
+ss.setdefault("synthesized",   False)
+ss.setdefault("design_log",    [])
+ss.setdefault("raw_log",       [])
+ss.setdefault("baseline",      None)
+ss.setdefault("custom_mode",   False)
+
+# ---------------------------------------------------------------------------
+# Page header
+# ---------------------------------------------------------------------------
+st.markdown(
+    branding.header_html(
+        "Sensor Lab",
+        "FPI-based temperature sensor \u2014 select components, synthesize and analyse calibration",
+    ),
+    unsafe_allow_html=True,
+)
+
+# ---------------------------------------------------------------------------
+# Helper: discrete select-slider
+# ---------------------------------------------------------------------------
+def _dslider(label, options, default, fmt_fn=None, key=None, help=None):
+    """A select_slider with a list of discrete options."""
+    if default not in options:
+        # pick closest
+        default = min(options, key=lambda v: abs(v - default))
+    ff = fmt_fn if fmt_fn else (lambda v: f"{v:g}")
+    return st.select_slider(label, options=options, value=default,
+                             format_func=ff, key=key, help=help)
 
 
-def _nice_options(par):
-    vals = param_values(par, 61)
-    vals = [float(f"{v:.3g}") for v in vals] + [float(par.default), float(par.lo), float(par.hi)]
-    return sorted(set(vals))
+# ===========================================================================
+# SECTION 1 · PARAMETER INPUTS (before Synthesize)
+# ===========================================================================
+st.markdown("### Configure the Sensor System")
+st.caption("Select FPI/BPF parameters, laser readout, and temperature range, then press **Synthesize**.")
 
+col_bpf, col_laser, col_meas = st.columns([1.1, 1.1, 0.8])
 
-def _fmt_opt(v):
-    return f"{v:.3g}"
+# ---------------------------------------------------------------------------
+# BPF / FPI Parameters
+# ---------------------------------------------------------------------------
+with col_bpf:
+    st.markdown('<div class="sect-card"><div class="sect-title">&#x1F4E6; FPI / BPF Parameters</div>',
+                unsafe_allow_html=True)
 
+    custom_mode = st.checkbox("Custom parameters", value=ss.custom_mode, key="custom_mode_cb",
+                              help="Enable to enter custom material, radius, and cavity length.")
+    ss.custom_mode = custom_mode
 
-def _step(par):
-    span = par.hi - par.lo
-    if par.integer:
-        return 1
-    mag = 10 ** np.floor(np.log10(span / 100.0))
-    return float(mag)
+    # --- Material ---
+    if custom_mode:
+        mat_choices = ALL_BPF_MATERIALS + [CUSTOM_MATERIAL_KEY]
+        _prev_mat   = ss.get("sel_material_custom", CUSTOM_MATERIAL_KEY)
+        _mat_def    = _prev_mat if _prev_mat in mat_choices else CUSTOM_MATERIAL_KEY
+        material = st.selectbox(
+            "Diaphragm / cavity material",
+            options=mat_choices,
+            index=mat_choices.index(_mat_def),
+            key="sel_material_custom",
+            help="Material determines thermal expansion \u03b1 and thermo-optic dn/dT. "
+                 "Choose 'Custom' to enter a custom refractive index.",
+        )
+    else:
+        mat_choices = ALL_BPF_MATERIALS
+        _prev_mat   = ss.get("sel_material_std", ALL_BPF_MATERIALS[0])
+        _mat_def    = _prev_mat if _prev_mat in mat_choices else ALL_BPF_MATERIALS[0]
+        material = st.selectbox(
+            "Diaphragm / cavity material",
+            options=mat_choices,
+            index=mat_choices.index(_mat_def),
+            key="sel_material_std",
+            help="Material determines thermal expansion \u03b1 and thermo-optic dn/dT.",
+        )
 
+    if material == CUSTOM_MATERIAL_KEY:
+        custom_n     = st.number_input("Refractive index n",    value=1.5,  min_value=1.0, max_value=5.0,  step=0.01, key="custom_n",    format="%.3f")
+        custom_alpha = st.number_input("Thermal expansion \u03b1 [\u00d710\u207b\u2076 /K]", value=1.0, min_value=0.0, max_value=200.0, step=0.1,  key="custom_alpha")
+        custom_dndT  = st.number_input("Thermo-optic dn/dT [\u00d710\u207b\u2075 /K]",       value=1.0, min_value=0.0, max_value=200.0, step=0.1,  key="custom_dndT")
+    else:
+        mat_props = TEMP_MATERIALS.get(material, {})
+        st.caption(mat_props.get("note", ""))
+        custom_n = custom_alpha = custom_dndT = 1.0
 
-def param_widget(model, par):
-    key = f"{model.key}__{par.key}"
-    label = f"{par.label} [{par.unit}]" if par.unit and par.unit != "-" else par.label
-    if par.is_choice:
-        idx = par.choices.index(par.default) if par.default in par.choices else 0
-        return st.selectbox(label, par.choices, index=idx, key=key, help=par.help or None)
-    if par.log:
-        return st.select_slider(label, options=_nice_options(par), value=float(par.default), key=key,
-                                format_func=_fmt_opt, help=par.help or None)
-    if par.integer:
-        return st.slider(label, int(par.lo), int(par.hi), int(par.default), 1, key=key, help=par.help or None)
-    return st.slider(label, float(par.lo), float(par.hi), float(par.default), _step(par), key=key,
-                     help=par.help or None, format="%g")
+    # --- Radius ---
+    if custom_mode:
+        radius_um = st.number_input(
+            "Diaphragm radius r [\u00b5m]",
+            value=12500.0, min_value=10.0, max_value=100000.0, step=100.0,
+            key="inp_radius", format="%.1f",
+        )
+    else:
+        radius_um = _dslider(
+            "Diaphragm radius r [\u00b5m]",
+            options=ALL_RADII_UM, default=12500.0,
+            fmt_fn=lambda v: f"{v:,.0f} \u00b5m",
+            key="sl_radius",
+            help="Aperture radius from product database.",
+        )
 
+    # --- Cavity Length ---
+    if custom_mode:
+        cavity_um = st.number_input(
+            "Cavity length L\u2080 [\u00b5m]",
+            value=3300.0, min_value=1.0, max_value=50000.0, step=10.0,
+            key="inp_cavity", format="%.1f",
+        )
+    else:
+        cavity_um = _dslider(
+            "Cavity length L\u2080 [\u00b5m]",
+            options=ALL_CAVITY_UM, default=3300.0,
+            fmt_fn=lambda v: f"{v:,.0f} \u00b5m",
+            key="sl_cavity",
+            help="Optical cavity length from product database.",
+        )
 
-with st.sidebar:
-    st.subheader("1 · Transducer")
-    # Fixed to Fabry-Perot interferometer (Optical family)
-    fam = "Optical"
-    st.caption(registry.FAMILY_HELP[fam])
-    subs = registry.subfamilies(fam)
-    sub = subs[0]  # Fabry-Perot interferometer
-    st.caption(help_ui.SUBFAMILY_HELP.get(sub, ""))
-    variants = registry.models_of(fam, sub)
-    model = variants[0]  # only one variant
-    st.caption(f"**{model.title}**")
+    st.markdown("</div>", unsafe_allow_html=True)
 
-    st.subheader("2 · Parameters")
-    p = model.defaults()
-    for group, expanded in (("Design", True), ("Readout", False), ("Non-idealities", False)):
-        pars = [q for q in model.params if q.group == group]
-        if not pars:
-            continue
-        with st.expander(group, expanded=expanded):
-            for par in pars:
-                if par.show_if is None or par.show_if(p):
-                    p[par.key] = param_widget(model, par)
-    c1, c2 = st.columns(2)
-    if c1.button("Reset", help="Restore default parameters of this sensor", width="stretch"):
-        for par in model.params:
-            ss.pop(f"{model.key}__{par.key}", None)
-        st.rerun()
+# ---------------------------------------------------------------------------
+# Laser & Readout Parameters
+# ---------------------------------------------------------------------------
+with col_laser:
+    st.markdown('<div class="sect-card"><div class="sect-title">&#x1F4A1; Laser &amp; Readout Parameters</div>',
+                unsafe_allow_html=True)
 
-    st.subheader("3 · Measurand range")
-    st.caption("The lowest and highest input the sensor will measure (the calibration covers this range).")
-    lo0, hi0 = model.x_default
-    xa, xb = st.columns(2)
-    xlo = xa.number_input(f"{plain(model.x_symbol)} min [{model.x_unit}]", value=float(lo0), key=f"{model.key}__xlo", format="%g")
-    xhi = xb.number_input(f"{plain(model.x_symbol)} max [{model.x_unit}]", value=float(hi0), key=f"{model.key}__xhi", format="%g")
+    lam_nm = _dslider(
+        "Laser wavelength \u03bb [nm]",
+        options=LASER_WAVELENGTHS_NM, default=633,
+        fmt_fn=lambda v: f"{v} nm",
+        key="sl_lam",
+        help="Select from verified catalogue wavelengths.",
+    )
+
+    fringe_v = _dslider(
+        "Intrinsic fringe visibility V\u2080",
+        options=FRINGE_VISIBILITY_VALS, default=0.80,
+        fmt_fn=lambda v: f"{v:.2f}",
+        key="sl_vis",
+        help="Determined by FPI reflectivities and optical alignment (0 to 1).",
+    )
+
+    prx_uw = _dslider(
+        "Received optical power [\u00b5W]",
+        options=RECEIVED_POWER_UW, default=50.0,
+        fmt_fn=lambda v: f"{v:g} \u00b5W",
+        key="sl_prx",
+        help="Optical power incident on the photodetector after all coupling losses.",
+    )
+
+    linewidth_pm = _dslider(
+        "Laser linewidth [\u0394\u03bb pm]",
+        options=LASER_LINEWIDTH_PM, default=1.0,
+        fmt_fn=lambda v: f"{v:g} pm",
+        key="sl_lw",
+        help="Spectral linewidth \u2014 DFB: <0.01 pm, HeNe: ~1 pm, FP diode: ~1000 pm.",
+    )
+
+    tia_kohm = _dslider(
+        "Transimpedance gain [k\u03a9]",
+        options=TIA_GAIN_KOHM, default=10.0,
+        fmt_fn=lambda v: f"{v:g} k\u03a9",
+        key="sl_tia",
+        help="Detector amplifier transimpedance gain.",
+    )
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+# ---------------------------------------------------------------------------
+# Measurement Settings
+# ---------------------------------------------------------------------------
+with col_meas:
+    st.markdown('<div class="sect-card"><div class="sect-title">&#x1F321; Measurement Settings</div>',
+                unsafe_allow_html=True)
+
+    xlo = st.number_input("Temperature min [\u00b0C]", value=20.0, step=1.0,
+                           key="inp_xlo", format="%g")
+    xhi = st.number_input("Temperature max [\u00b0C]", value=120.0, step=1.0,
+                           key="inp_xhi", format="%g")
     if xhi <= xlo:
         st.error("Maximum must be larger than minimum.")
         st.stop()
-    T_cal = st.number_input("Temperature [deg C]", value=T_REF, min_value=-60.0, max_value=200.0, step=1.0,
-                            key=f"{model.key}__T", help="Sensor temperature during the calibration.")
 
+    T_cal = st.number_input(
+        "Reference temperature [\u00b0C]",
+        value=float(T_REF), min_value=-60.0, max_value=200.0, step=1.0,
+        key="inp_Tcal",
+        help="Ambient temperature during calibration (used for thermal noise calculation).",
+    )
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+# ---------------------------------------------------------------------------
+# Assemble model parameters
+# ---------------------------------------------------------------------------
+model = FabryPerotTemperature()
+p = model.defaults()
+p["material"]   = material
+p["r_um"]       = float(radius_um)
+p["h_um"]       = float(cavity_um)            # structural thickness ≈ cavity length for thin-film filter substrates
+p["l0_um"]      = float(cavity_um)
+p["lam_nm"]     = float(lam_nm)
+p["v0"]         = float(fringe_v)
+p["prx_uw"]     = float(prx_uw)
+p["tia_kohm"]   = float(tia_kohm)
+if material == CUSTOM_MATERIAL_KEY:
+    p["custom_n"]     = float(custom_n)
+    p["custom_alpha"] = float(custom_alpha)
+    p["custom_dndT"]  = float(custom_dndT)
 p = model.complete(p)
-ss["lab_model_key"], ss["lab_params"], ss["lab_xrange"], ss["lab_T"] = model.key, dict(p), (xlo, xhi), T_cal
 
-# ============================================================================
-#  Problem statement + live theoretical KPIs
-# ============================================================================
-st.markdown(f"<div class='problem-box'><b>Industrial problem &mdash; {model.subfamily}.</b> {model.problem}</div>",
-            unsafe_allow_html=True)
+# ---------------------------------------------------------------------------
+# Synthesize button
+# ---------------------------------------------------------------------------
 st.write("")
+synth_col1, synth_col2, synth_col3 = st.columns([2, 1.4, 2])
+with synth_col2:
+    if st.button("\u25b6  Synthesize", type="primary", use_container_width=True,
+                  key="btn_synthesize"):
+        ss.synthesized = True
+        ss.baseline    = None   # reset baseline when re-synthesizing
 
+if not ss.synthesized:
+    st.info("Configure the sensor system above and press **Synthesize** to run the virtual calibration.",
+            icon=":material/info:")
+    st.stop()
+
+# ===========================================================================
+# RESULTS — shown after Synthesize
+# ===========================================================================
+
+# Warnings
+for w in model.warnings(p, xlo, xhi):
+    st.warning(w, icon=":material/warning:")
+
+# Theoretical metrics
 theory = model.design_metrics(p, xlo, xhi, T_cal)
-base = ss["baseline"] if (ss["baseline"] and ss["baseline"]["model"] == model.key) else None
+base   = (ss["baseline"] if (ss["baseline"] and ss["baseline"]["model"] == model.key) else None)
 
 
 def _delta(name, higher_is_better=True):
@@ -125,350 +290,433 @@ def _delta(name, higher_is_better=True):
         return "", None
     d = (theory[name] - base["metrics"][name]) / abs(base["metrics"][name]) * 100
     if abs(d) < 0.05:
-        return "±0 %", True
+        return "\u00b10 %", True
     return f"{d:+.1f} %", (d > 0) == higher_is_better
 
 
 _K = []
 d, up = _delta("sensitivity")
-_K.append(branding.kpi("Sensitivity (model)", fmt(theory["sensitivity"]), model.s_unit, "least-squares slope", d, up))
+_K.append(branding.kpi("Sensitivity (model)", fmt(theory["sensitivity"]),
+                         model.s_unit, "least-squares slope", d, up))
 d, up = _delta("noise_sd", False)
-_K.append(branding.kpi("Noise, 1 SD", fmt(theory["noise_sd"]), model.y_unit, "intrinsic, single reading", d, up))
+_K.append(branding.kpi("Noise, 1 SD", fmt(theory["noise_sd"]),
+                         model.y_unit, "intrinsic, single reading", d, up))
 d, up = _delta("lod", False)
-_K.append(branding.kpi("Detection limit 3σ/S", fmt(theory["lod"]), model.x_unit, "intrinsic noise only", d, up))
+_K.append(branding.kpi("Detection limit 3\u03c3/S", fmt(theory["lod"]),
+                         model.x_unit, "intrinsic noise only", d, up))
 d, up = _delta("full_scale_output")
-_K.append(branding.kpi("Full-scale output", fmt(theory["full_scale_output"]), model.y_unit, f"{xlo:g} to {xhi:g} {model.x_unit}", d, up))
+_K.append(branding.kpi("Full-scale output", fmt(theory["full_scale_output"]),
+                         model.y_unit, f"{xlo:g}\u2013{xhi:g} \u00b0C", d, up))
 d, up = _delta("nonlinearity_pct_fs", False)
-_K.append(branding.kpi("Nonlinearity", fmt(theory["nonlinearity_pct_fs"], 3), "% FS", "vs. best-fit line", d, up))
+_K.append(branding.kpi("Nonlinearity", fmt(theory["nonlinearity_pct_fs"], 3),
+                         "% FS", "vs. best-fit line", d, up))
 if model.constraint:
     d, up = _delta("constraint_metric", model.constraint.sense == ">=")
-    _K.append(branding.kpi(model.constraint.name, fmt(theory["constraint_metric"]), model.constraint.unit,
-                             "trade-off metric", d, up))
+    _K.append(branding.kpi(model.constraint.name, fmt(theory["constraint_metric"]),
+                             model.constraint.unit, "structural resonance", d, up))
 
 st.markdown(branding.kpi_grid(_K), unsafe_allow_html=True)
-help_ui.how_to_read("the big numbers are the sensor's key properties from the physics model. <b>Sensitivity</b> = output change per unit input "
-                    "(bigger is easier to read). <b>Noise</b> = scatter of one reading. <b>Detection limit</b> = smallest input you can "
-                    "detect (smaller is better). Hover over a card, or read the small text under the number, for its meaning.")
 
 bcol1, bcol2, bcol3 = st.columns([1.2, 1.2, 4])
-if bcol1.button("Set as baseline", help="Later KPIs show the change relative to this design", width="stretch"):
+if bcol1.button("Set as baseline", help="Later KPIs show the \u0394 relative to this design",
+                 use_container_width=True):
     ss["baseline"] = {"model": model.key, "metrics": dict(theory), "params": dict(p)}
     st.rerun()
-if base and bcol2.button("Clear baseline", width="stretch"):
+if base and bcol2.button("Clear baseline", use_container_width=True):
     ss["baseline"] = None
     st.rerun()
 if base:
-    bcol3.caption("Green = change in the desirable direction, red = undesirable, compared with the baseline design.")
+    bcol3.caption("\U0001f7e2 = change in the desirable direction, \U0001f534 = undesirable, vs. the baseline design.")
 
-for w in model.warnings(p, xlo, xhi):
-    st.warning(w, icon=":material/warning:")
+st.write("")
 
-tab_cal, tab_par, tab_phys, tab_data = st.tabs(
-    ["Calibration & statistics", "Parameter study", "Transducer physics", "Collect data for ML"])
+# ===========================================================================
+# TABS
+# ===========================================================================
+tab_cal, tab_par, tab_mkt = st.tabs(
+    ["\U0001f4ca Calibration & Statistics",
+     "\U0001f9ea Parameter Study",
+     "\U0001f3ea Market Validation"])
 
-# ============================================================================
-#  TAB 1: virtual calibration
-# ============================================================================
+# ---------------------------------------------------------------------------
+# TAB 1 · Calibration & Statistics
+# ---------------------------------------------------------------------------
 with tab_cal:
-    st.caption("A virtual calibration experiment: known values of the measurand are applied, the sensor is read repeatedly "
-               "with realistic noise, and the statistics of a datasheet are calculated.")
-    help_ui.key_terms(["calibration", "sensitivity", "sd", "pooled_sd", "lod", "loq", "resolution", "nonlinearity", "hysteresis",
-                       "r2", "rmse", "residual", "least_squares", "levels_repeats", "seed"], "Key terms for calibration")
+    st.caption(
+        "A virtual calibration experiment: known temperatures are applied, the sensor is read repeatedly "
+        "with realistic noise, and the full set of datasheet statistics is calculated."
+    )
+
     with st.expander("Experiment settings", expanded=False):
         e1, e2, e3, e4 = st.columns(4)
-        n_points = e1.slider("Calibration levels", 3, 30, 11, key=f"{model.key}__np")
-        n_rep = e2.slider("Repeats per level", 2, 100, 10, key=f"{model.key}__nr")
-        direction = e3.selectbox("Sweep direction", ["up", "down", "up and down"], key=f"{model.key}__dir",
-                                 help="Use 'up and down' to measure hysteresis.")
-        seed = e4.number_input("Random seed", 0, 10_000, 42, key=f"{model.key}__seed")
-        f1, f2, f3, f4 = st.columns(4)
-        T_sig = f1.number_input("Temperature stability σ_T [K]", 0.0, 5.0, 0.05, 0.01, key=f"{model.key}__tsig",
-                                help="Chamber fluctuation. Sensors with a large temperature coefficient turn this into noise.")
-        ref_noise = f2.number_input("Reference uncertainty [% FS]", 0.0, 5.0, 0.02, 0.01, key=f"{model.key}__ref",
-                                    help="Uncertainty of the calibrator / reference standard.")
-        hyst = f3.number_input("Hysteresis [% FS]", 0.0, 5.0, 0.0, 0.05, key=f"{model.key}__hys",
-                               help="Peak difference between up- and down-sweeps (needs 'up and down').")
-        nscale = f4.number_input("Noise multiplier", 0.1, 1000.0, 1.0, 0.5, key=f"{model.key}__ns",
-                                 help="Multiplies the intrinsic sensor noise (e.g. to see the scatter in the plots).")
-        g1, g2 = st.columns(2)
-        order = g1.selectbox("Calibration polynomial order", [1, 2, 3], key=f"{model.key}__ord",
-                             format_func=lambda o: {1: "1 (linear)", 2: "2 (quadratic)", 3: "3 (cubic)"}[o])
-        weighted = g2.checkbox("Weighted least squares (1/SD²)", False, key=f"{model.key}__wls",
-                               help="Gives less weight to levels with larger scatter.")
+        n_points  = e1.slider("Calibration levels",    3, 30, 11,  key="np")
+        n_rep     = e2.slider("Repeats per level",      2, 100, 10, key="nr")
+        direction = e3.selectbox("Sweep direction", ["up", "down", "up and down"], key="dir",
+                                  help="Use 'up and down' to measure hysteresis.")
+        seed      = e4.number_input("Random seed", 0, 10_000, 42, key="seed")
 
-    es = ExperimentSettings(x_lo=xlo, x_hi=xhi, n_points=n_points, n_repeats=n_rep, direction=direction,
-                            temperature=T_cal, temp_sigma=T_sig, ref_noise_pct=ref_noise, hysteresis_pct=hyst,
-                            noise_scale=nscale, seed=int(seed))
+        f1, f2, f3, f4 = st.columns(4)
+        T_sig     = f1.number_input(
+            "Reference uncertainty \u03c3_T [K]", 0.0, 5.0, 0.05, 0.01, key="tsig",
+            help="Temperature-reference stability during calibration; contributes to noise floor.")
+        ref_noise = f2.number_input(
+            "Reference uncertainty [% FS]", 0.0, 5.0, 0.02, 0.01, key="ref",
+            help="Uncertainty of the calibration temperature reference standard.")
+        hyst      = f3.number_input(
+            "Hysteresis [% FS]", 0.0, 5.0, 0.0, 0.05, key="hys",
+            help="Peak difference between up- and down-sweeps (requires 'up and down').")
+        nscale    = f4.number_input(
+            "Noise multiplier", 0.1, 1000.0, 1.0, 0.5, key="ns",
+            help="Scales the intrinsic sensor noise (increase to visualise scatter).")
+
+        g1, g2 = st.columns(2)
+        order    = g1.selectbox(
+            "Calibration polynomial order", [1, 2, 3], key="ord",
+            format_func=lambda o: {1:"1 (linear)", 2:"2 (quadratic)", 3:"3 (cubic)"}[o])
+        weighted = g2.checkbox("Weighted least squares (1/SD\u00b2)", False, key="wls",
+                                help="Gives less weight to levels with larger scatter.")
+
+    es = ExperimentSettings(
+        x_lo=xlo, x_hi=xhi, n_points=n_points, n_repeats=n_rep,
+        direction=direction, temperature=T_cal, temp_sigma=T_sig,
+        ref_noise_pct=ref_noise, hysteresis_pct=hyst,
+        noise_scale=nscale, seed=int(seed),
+    )
 
     @st.cache_data(show_spinner=False, max_entries=64)
     def _experiment(model_key, p_items, es_items, order, weighted):
-        m = registry.get(model_key)
+        m  = FabryPerotTemperature()
         pp = dict(p_items)
-        e = ExperimentSettings(**dict(es_items))
-        d = run_experiment(m, pp, e)
+        e  = ExperimentSettings(**dict(es_items))
+        d  = run_experiment(m, pp, e)
         return d, analyze_calibration(d, order, weighted)
 
-    df, res = _experiment(model.key, tuple(sorted(p.items())), tuple(sorted(es.as_dict().items())), order, weighted)
+    df, res = _experiment(
+        model.key, tuple(sorted(p.items())),
+        tuple(sorted(es.as_dict().items())), order, weighted,
+    )
     mt = res.metrics
     xl, xu, yl, yu = model.x_name, model.x_unit, model.y_name, model.y_unit
     s_disp = mt["sensitivity"] * model.s_scale
 
-    _K = []
-    _K.append(branding.kpi("Sensitivity S (measured)", fmt(s_disp), model.s_unit,
-                             f"± {fmt(mt['sensitivity_se'] * model.s_scale, 2)} (1 SE)" if order == 1 else "mean slope over range"))
-    _K.append(branding.kpi("Pooled SD σ", fmt(mt["sd_pooled"]), yu, f"max {fmt(mt['sd_max'], 3)} {yu}"))
-    _K.append(branding.kpi("Offset (y at x = 0)", fmt(mt["offset"]), yu))
-    _K.append(branding.kpi("R²", f"{res.r2:.6f}", "", f"RMSE {fmt(res.rmse, 3)} {yu}"))
-    _K.append(branding.kpi("LOD (3σ₀/S)", fmt(mt["lod"]), xu, f"LOQ {fmt(mt['loq'], 3)} {xu}"))
-    diff = (s_disp - theory["sensitivity"]) / theory["sensitivity"] * 100 if theory["sensitivity"] else float("nan")
-    _K.append(branding.kpi("Model vs measured S", f"{diff:+.2f}", "%", "reference noise & drift widen the gap"))
-
-    st.markdown(branding.kpi_grid(_K), unsafe_allow_html=True)
-
-    st.markdown("**Calibration equation**")
+    # ---- Calibration equation ----
+    st.markdown("#### Calibration Equation")
     ys, xs_ = latex(model.y_symbol), latex(model.x_symbol)
     st.latex(equation_latex(res, ys, xs_))
-    st.caption(f"{plain(model.y_symbol)} in {yu}, {plain(model.x_symbol)} in {xu}.  Sensitivity S = dy/dx = {fmt(res.sensitivity)} {yu}/{xu}"
-               + (f" = {fmt(s_disp)} {model.s_unit}" if model.s_scale != 1 else "") + ".")
-    st.markdown("**Reading a measurement** (inverse calibration)")
+    st.caption(
+        f"{plain(model.y_symbol)} in {yu},  {plain(model.x_symbol)} in {xu}.  "
+        f"Sensitivity S = d(\u0394V)/dT = {fmt(res.sensitivity)} {yu}/{xu}"
+        + (f" = {fmt(s_disp)} {model.s_unit}" if model.s_scale != 1 else "") + "."
+    )
+
+    st.markdown("#### Inverse Calibration (Reading a Measurement)")
     st.latex(inverse_equation_latex(res, ys, xs_))
 
+    # ---- Calibration curves ----
     c_left, c_right = st.columns([3, 2])
     with c_left:
-        show_raw = st.toggle("Show individual readings", True, key=f"{model.key}__raw")
-        sd_scale = st.select_slider("Error bar length (× SD)", options=[1, 2, 3, 5, 10, 20, 50], value=1, key=f"{model.key}__sdk",
-                                    help="Increase to make very small standard deviations visible.")
-        show(viz.calibration_fig(res, df, xl, xu, yl, yu, show_raw, True, sd_scale))
+        show_raw = st.toggle("Show individual readings", True, key="raw_tog")
+        sd_scale = st.select_slider(
+            "Error bar length (\u00d7 SD)", options=[1, 2, 3, 5, 10, 20, 50],
+            value=1, key="sdk", help="Increase to make very small SDs visible.")
+        _show(viz.calibration_fig(res, df, xl, xu, yl, yu, show_raw, True, sd_scale))
     with c_right:
-        show(viz.residual_fig(res, yu, xl, xu))
-        show(viz.sd_fig(res, yu, xl, xu))
+        _show(viz.residual_fig(res, yu, xl, xu))
+        _show(viz.sd_fig(res, yu, xl, xu))
     if direction == "up and down":
-        show(viz.hysteresis_fig(df, xl, xu, yl, yu))
-    help_ui.how_to_read("<b>Calibration curve</b>: dots = readings, bars = ±1 standard deviation, line = the fitted equation; a steeper line "
-                        "means a higher sensitivity. <b>Residuals</b>: distance of each level from the line; random scatter is good, a "
-                        "curved pattern means the sensor is nonlinear. <b>SD at each level</b>: shows whether the noise changes across "
-                        "the range.")
+        _show(viz.hysteresis_fig(df, xl, xu, yl, yu))
 
-    st.markdown("**Datasheet figures of merit**")
+    help_ui.how_to_read(
+        "<b>Calibration curve</b>: dots = readings, bars = \u00b11 SD, line = fitted equation; "
+        "steeper = higher sensitivity. <b>Residuals</b>: scatter about the fitted line; "
+        "a curved pattern indicates nonlinearity. <b>SD at each level</b>: shows how noise varies with temperature."
+    )
+
+    # ---- Datasheet figures of merit ----
+    st.markdown("#### Datasheet Figures of Merit")
     fom = [
-        ("Sensitivity S", s_disp, model.s_unit, "slope of the calibration curve"),
-        ("Standard error of S", mt["sensitivity_se"] * model.s_scale if order == 1 else np.nan, model.s_unit, "from the regression covariance"),
-        ("Full-scale output", mt["full_scale_output"], yu, ""),
-        ("Pooled standard deviation", mt["sd_pooled"], yu, "RMS of the level SDs (repeatability, 1σ)"),
-        ("Repeatability (±2σ)", mt["repeatability_pct_fs"], "% FS", "2 × max SD / FS"),
-        ("Nonlinearity", mt["linearity_pct_fs"], "% FS", "max deviation of level means from best-fit line"),
-        ("Hysteresis", mt.get("hysteresis_pct_fs", np.nan), "% FS", "needs up- and down-sweeps"),
-        ("Resolution (1σ)", mt["resolution"], xu, "σ / S"),
-        ("Limit of detection (3σ₀/S)", mt["lod"], xu, "σ₀ = SD at the lowest level (IUPAC)"),
-        ("Limit of detection (3.3 s_res/S)", mt["lod_ich"], xu, "ICH Q2: residual standard deviation"),
-        ("Limit of quantification (10σ₀/S)", mt["loq"], xu, ""),
-        ("Signal-to-noise at full scale", mt["snr_full_scale_db"], "dB", "20 log (FS/σ)"),
-        ("Dynamic range", mt["dynamic_range_db"], "dB", "20 log (FS / 3σ)"),
-        ("Accuracy after calibration (RMS)", mt["accuracy_rmse_x"], xu, f"{fmt(mt['accuracy_pct_fs'], 3)} % of span"),
-        ("R² / adjusted R²", f"{res.r2:.6f} / {res.r2_adj:.6f}", "", ""),
+        ("Sensitivity S",                   s_disp,                                  model.s_unit, "slope of the calibration curve"),
+        ("Standard error of S",             mt["sensitivity_se"]*model.s_scale if order==1 else np.nan, model.s_unit, "from regression covariance"),
+        ("Full-scale output",               mt["full_scale_output"],                 yu,           ""),
+        ("Pooled standard deviation",       mt["sd_pooled"],                         yu,           "RMS of level SDs (repeatability, 1\u03c3)"),
+        ("Repeatability (\u00b12\u03c3)",   mt["repeatability_pct_fs"],              "% FS",       "2 \u00d7 max SD / FS"),
+        ("Nonlinearity",                    mt["linearity_pct_fs"],                  "% FS",       "max deviation from best-fit line"),
+        ("Hysteresis",                      mt.get("hysteresis_pct_fs", np.nan),     "% FS",       "needs up- and down-sweeps"),
+        ("Temperature resolution (1\u03c3)",mt["resolution"],                        xu,           "\u03c3 / S"),
+        ("Limit of detection (3\u03c3\u2080/S)", mt["lod"],                          xu,           "\u03c3\u2080 = SD at lowest level (IUPAC)"),
+        ("Limit of detection (ICH 3.3s/S)", mt["lod_ich"],                           xu,           "ICH Q2: residual SD"),
+        ("Limit of quantification (10\u03c3\u2080/S)", mt["loq"],                   xu,           ""),
+        ("Signal-to-noise at full scale",   mt["snr_full_scale_db"],                 "dB",         "20 log(FS/\u03c3)"),
+        ("Dynamic range",                   mt["dynamic_range_db"],                  "dB",         "20 log(FS/3\u03c3)"),
+        ("Accuracy after calibration (RMS)",mt["accuracy_rmse_x"],                  xu,           f"{fmt(mt['accuracy_pct_fs'], 3)} % of span"),
+        ("R\u00b2 / adjusted R\u00b2",      f"{res.r2:.6f} / {res.r2_adj:.6f}",     "",           ""),
     ]
-    st.markdown(help_ui.meaning_table([{"Quantity": a, "Value": (fmt(b) if not isinstance(b, str) else b), "Unit": c,
-                                        "What it means": glossary.short(a), "How it is calculated": n} for a, b, c, n in fom]),
-                unsafe_allow_html=True)
+    st.markdown(
+        help_ui.meaning_table([
+            {"Quantity": a, "Value": (fmt(b) if not isinstance(b, str) else b),
+             "Unit": c, "What it means": glossary.short(a)}
+            for a, b, c, _n in fom
+        ]),
+        unsafe_allow_html=True,
+    )
 
-    coef_names = [f"a{res.order - i}" for i in range(res.order + 1)]
-    st.markdown("**Fit coefficients**")
-    _mean = {0: "Offset: output at zero input", 1: "Slope: the sensitivity S", 2: "Curvature (x² term): a sign of nonlinearity",
-             3: "Cubic term (x³): S-shaped nonlinearity"}
-    _tq = t_stats.t.ppf(0.975, res.dof)
-    st.markdown(help_ui.meaning_table([
-        {"Coefficient": f"a{res.order - i}", "Value": fmt(v), "Standard error": fmt(se), "95 % CI ±": fmt(_tq * se),
-         "What it means": _mean.get(res.order - i, "")} for i, (v, se) in enumerate(zip(res.coef, res.coef_se))]),
-        unsafe_allow_html=True)
-    help_ui.how_to_read("the standard error says how well each coefficient is known. If the 95 % interval of the x² term "
-                        "contains zero, a straight line is enough.")
+    # ---- Fit coefficients ----
+    st.markdown("#### Fit Coefficients")
+    _mean = {0: "Offset: output at zero input (adjusted for T_ref)",
+             1: "Slope: the temperature sensitivity S",
+             2: "Curvature (T\u00b2 term): a sign of nonlinearity",
+             3: "Cubic term (T\u00b3): S-shaped nonlinearity"}
+    _tq   = t_stats.t.ppf(0.975, res.dof)
+    st.markdown(
+        help_ui.meaning_table([
+            {"Coefficient": f"a{res.order - i}",
+             "Value": fmt(v), "Standard error": fmt(se),
+             "95 % CI \u00b1": fmt(_tq * se),
+             "What it means": _mean.get(res.order - i, "")}
+            for i, (v, se) in enumerate(zip(res.coef, res.coef_se))
+        ]),
+        unsafe_allow_html=True,
+    )
+    help_ui.how_to_read(
+        "If the 95 % interval of the T\u00b2 term includes zero, a linear calibration is sufficient."
+    )
 
+    # ---- Statistics at every level ----
     with st.expander("Statistics at every calibration level"):
-        lv = res.levels.rename(columns={"x": f"{model.x_symbol} ({xu})", "n": "n", "mean": f"mean ({yu})", "sd": f"SD ({yu})",
-                                        "sem": "SEM", "ci95": "95 % CI ±", "rsd_pct": "RSD %", "fit": "fit", "residual": "residual"})
-        st.dataframe(lv, hide_index=True, width="stretch")
-        st.caption("n = readings at that level · mean = their average · SD = scatter of a single reading · SEM = SD/√n (uncertainty of "
-                   "the mean) · 95 % CI = range likely to contain the true mean · RSD = SD as % of the mean · fit = value of the "
-                   "calibration curve · residual = mean − fit.")
-    with st.expander("Raw readings"):
-        st.dataframe(display_frame(df), hide_index=True, width="stretch")
-    dl1, dl2 = st.columns(2)
-    dl1.download_button("Download raw readings (CSV)", add_design_columns(df, model, p, "current").to_csv(index=False),
-                        f"{model.key}_calibration_raw.csv", "text/csv", width="stretch")
-    dl2.download_button("Download level statistics (CSV)", res.levels.to_csv(index=False),
-                        f"{model.key}_calibration_levels.csv", "text/csv", width="stretch")
+        lv = res.levels.rename(columns={
+            "x": f"T ({xu})", "n": "n", "mean": f"mean ({yu})", "sd": f"SD ({yu})",
+            "sem": "SEM", "ci95": "95 % CI \u00b1", "rsd_pct": "RSD %",
+            "fit": "fit", "residual": "residual",
+        })
+        st.dataframe(lv, hide_index=True, use_container_width=True)
+        st.caption(
+            "n = readings at that level \u00b7 mean = average \u00b7 SD = scatter of one reading "
+            "\u00b7 SEM = SD/\u221an \u00b7 95 % CI = range likely to contain the true mean "
+            "\u00b7 RSD = SD as % of mean \u00b7 fit = calibration curve value "
+            "\u00b7 residual = mean \u2212 fit."
+        )
 
-# ============================================================================
-#  TAB 2: parameter study
-# ============================================================================
+    # ---- Raw readings ----
+    with st.expander("Raw readings"):
+        st.dataframe(display_frame(df), hide_index=True, use_container_width=True)
+
+    # ---- Downloads ----
+    dl1, dl2 = st.columns(2)
+    dl1.download_button(
+        "Download raw readings (CSV)",
+        add_design_columns(df, model, p, "current").to_csv(index=False),
+        f"temperature_calibration_raw.csv", "text/csv", use_container_width=True,
+    )
+    dl2.download_button(
+        "Download level statistics (CSV)",
+        res.levels.to_csv(index=False),
+        f"temperature_calibration_levels.csv", "text/csv", use_container_width=True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# TAB 2 · Parameter Study
+# ---------------------------------------------------------------------------
 with tab_par:
-    st.caption("How does the sensitivity respond when one (or two) design parameters change? Uses the noise-free physics model, "
-               "so the curves are smooth and exact.")
-    help_ui.key_terms(["sensitivity", "noise", "lod", "full_scale", "nonlinearity", "exponent"], "Key terms for the parameter study")
-    METRICS = {"Sensitivity": ("sensitivity", model.s_unit), "Noise (1 SD)": ("noise_sd", model.y_unit),
-               "Detection limit 3σ/S": ("lod", model.x_unit), "Full-scale output": ("full_scale_output", model.y_unit),
-               "Nonlinearity": ("nonlinearity_pct_fs", "% FS")}
+    st.caption(
+        "How does the sensitivity respond when one (or two) design parameters change? "
+        "Uses the noise-free physics model, so the curves are smooth and exact."
+    )
+    METRICS = {
+        "Sensitivity":        ("sensitivity",         model.s_unit),
+        "Noise (1 SD)":       ("noise_sd",            model.y_unit),
+        "Detection limit":    ("lod",                 model.x_unit),
+        "Full-scale output":  ("full_scale_output",   model.y_unit),
+        "Nonlinearity":       ("nonlinearity_pct_fs", "% FS"),
+    }
     if model.constraint:
         METRICS[model.constraint.name] = ("constraint_metric", model.constraint.unit)
-    npars = numeric_params(model, p)
+
+    npars   = numeric_params(model, p)
     plabels = {q.key: f"{q.label} [{q.unit}]" if q.unit and q.unit != "-" else q.label for q in npars}
 
-    st.markdown("#### One-parameter sweep")
+    # ---- One-parameter sweep ----
+    st.markdown("#### One-Parameter Sweep")
     s1, s2, s3, s4 = st.columns([2.2, 1.6, 1.2, 1])
-    key1 = s1.selectbox("Parameter", [q.key for q in npars], format_func=lambda k: plabels[k], key=f"{model.key}__sw1")
-    par1 = model.param(key1)
-    mname = s2.selectbox("Quantity", list(METRICS), key=f"{model.key}__swm")
-    npts = s3.slider("Points", 8, 80, 30, key=f"{model.key}__swn")
-    logy = s4.checkbox("log y", False, key=f"{model.key}__swly")
-    r1, r2 = st.columns(2)
-    lo1 = r1.number_input("From", value=float(par1.lo), format="%.4g", key=f"{model.key}__sw1lo_{key1}")
-    hi1 = r2.number_input("To", value=float(par1.hi), format="%.4g", key=f"{model.key}__sw1hi_{key1}")
-    if hi1 > lo1:
-        vals = param_values(par1, npts, max(lo1, par1.lo), min(hi1, par1.hi))
-        sw = sweep_parameter(model, p, key1, vals, xlo, xhi, T_cal)
-        mkey, munit = METRICS[mname]
-        cur = (float(p[key1]), theory[mkey])
-        show(viz.sweep_fig(sw, key1, mkey, plabels[key1], f"{mname} ({munit})", par1.log, logy and (sw[mkey] > 0).all(), cur))
-        st.caption(f"Black marker: your current design ({plabels[key1]} = {fmt(p[key1])}).  " + model.levers)
-        help_ui.how_to_read("the curve shows how the chosen quantity changes when only this one parameter changes and all others stay fixed. "
-                            "A steep curve = the parameter matters a lot; a flat curve = it hardly matters. Straight lines on a log-log "
-                            "plot mean a power law (S ∝ pⁿ).")
-        st.download_button("Download sweep (CSV)", sw.to_csv(index=False), f"{model.key}_sweep_{key1}.csv", "text/csv")
+    key1  = s1.selectbox("Parameter", [q.key for q in npars],
+                          format_func=lambda k: plabels[k], key="sw1")
+    par1  = model.param(key1)
+    mname = s2.selectbox("Quantity",  list(METRICS), key="swm")
+    npts  = s3.slider("Points", 8, 80, 30, key="swn")
+    logy  = s4.checkbox("log y", False, key="swly")
 
-    st.markdown("#### Two-parameter map")
+    r1, r2 = st.columns(2)
+    lo1 = r1.number_input("From", value=float(par1.lo), format="%.4g", key=f"sw1lo_{key1}")
+    hi1 = r2.number_input("To",   value=float(par1.hi), format="%.4g", key=f"sw1hi_{key1}")
+    if hi1 > lo1:
+        vals     = param_values(par1, npts, max(lo1, par1.lo), min(hi1, par1.hi))
+        sw       = sweep_parameter(model, p, key1, vals, xlo, xhi, T_cal)
+        mkey, mu = METRICS[mname]
+        cur      = (float(p[key1]), theory[mkey])
+        _show(viz.sweep_fig(sw, key1, mkey, plabels[key1],
+                             f"{mname} ({mu})", par1.log,
+                             logy and (sw[mkey] > 0).all(), cur))
+        st.caption(f"Black marker: current design ({plabels[key1]} = {fmt(p[key1])}). {model.levers}")
+        help_ui.how_to_read(
+            "A steep curve means the parameter is a strong lever; flat = little influence. "
+            "Straight lines on a log\u2013log plot indicate a power law."
+        )
+        st.download_button("Download sweep (CSV)", sw.to_csv(index=False),
+                            f"sweep_{key1}.csv", "text/csv")
+
+    # ---- Two-parameter map ----
+    st.markdown("#### Two-Parameter Map")
     m1, m2, m3 = st.columns([2, 2, 2])
-    ka_ = m1.selectbox("X parameter", [q.key for q in npars], index=0, format_func=lambda k: plabels[k], key=f"{model.key}__h1")
-    kb_ = m2.selectbox("Y parameter", [q.key for q in npars], index=min(1, len(npars) - 1), format_func=lambda k: plabels[k], key=f"{model.key}__h2")
-    hm = m3.selectbox("Quantity ", list(METRICS), key=f"{model.key}__hm")
-    grid = st.slider("Grid size", 8, 30, 16, key=f"{model.key}__hg")
+    ka_  = m1.selectbox("X parameter", [q.key for q in npars], index=0,
+                         format_func=lambda k: plabels[k], key="h1")
+    kb_  = m2.selectbox("Y parameter", [q.key for q in npars],
+                         index=min(1, len(npars) - 1),
+                         format_func=lambda k: plabels[k], key="h2")
+    hm   = m3.selectbox("Quantity ",  list(METRICS), key="hm")
+    grid = st.slider("Grid size", 8, 30, 16, key="hg")
     if ka_ == kb_:
         st.info("Choose two different parameters.")
     else:
         pa, pb = model.param(ka_), model.param(kb_)
         va, vb = param_values(pa, grid), param_values(pb, grid)
-        z = sweep_2d(model, p, ka_, kb_, va, vb, xlo, xhi, METRICS[hm][0], T_cal)
-        show(viz.heatmap_fig(z, va, vb, plabels[ka_], plabels[kb_], f"{hm} ({METRICS[hm][1]})", pa.log, pb.log,
-                             (float(p[ka_]), float(p[kb_])), log_z=bool(np.all(z > 0) and z.max() / max(z.min(), 1e-300) > 100)))
+        z      = sweep_2d(model, p, ka_, kb_, va, vb, xlo, xhi, METRICS[hm][0], T_cal)
+        _show(viz.heatmap_fig(
+            z, va, vb, plabels[ka_], plabels[kb_],
+            f"{hm} ({METRICS[hm][1]})", pa.log, pb.log,
+            (float(p[ka_]), float(p[kb_])),
+            log_z=bool(np.all(z > 0) and z.max() / max(z.min(), 1e-300) > 100),
+        ))
+    help_ui.how_to_read(
+        "Colours show the chosen quantity for every combination; "
+        "the marker is your current design. Move toward the brighter region."
+    )
 
-    help_ui.how_to_read("the colours show the value of the chosen quantity for every combination of the two parameters; the marker is "
-                        "your current design. Move towards the darker/brighter region to improve the design.")
-    st.markdown("#### Which parameters matter most?")
+    # ---- Elasticity / tornado ----
+    st.markdown("#### Which Parameters Matter Most?")
     t1, t2, t3 = st.columns([2, 2, 2])
-    tm = t1.selectbox("Quantity  ", list(METRICS)[:3], key=f"{model.key}__tm")
-    rel = t2.slider("Change applied to each parameter (±%)", 1, 50, 10, key=f"{model.key}__tr")
-    el = elasticities(model, p, xlo, xhi, METRICS[tm][0], rel / 100.0, T_cal)
+    tm  = t1.selectbox("Quantity  ", list(METRICS)[:3], key="tm")
+    rel = t2.slider("Change applied to each parameter (\u00b1%)", 1, 50, 10, key="tr")
+    el  = elasticities(model, p, xlo, xhi, METRICS[tm][0], rel / 100.0, T_cal)
     if len(el):
-        show(viz.tornado_fig(el, tm.lower()))
-        st.caption("Elasticity +2 means the quantity grows with the square of the parameter, −1 means it is inversely "
-                   "proportional, 0 means the parameter has no influence on it. Parameters that only affect noise "
-                   "(bandwidth, amplifier noise) show zero elasticity for the sensitivity.")
+        _show(viz.tornado_fig(el, tm.lower()))
+        st.caption(
+            "Elasticity +2 means the quantity grows with the square of the parameter; "
+            "\u22121 means inversely proportional; 0 means no influence."
+        )
 
-# ============================================================================
-#  TAB 3: transducer physics
-# ============================================================================
-with tab_phys:
-    help_ui.key_terms(help_ui.MODEL_TERMS.get(model.subfamily, []), f"Key terms for {model.subfamily}")
-    left, right = st.columns([3, 2])
-    dv = model.derived(p, xlo, xhi)
-    with left:
-        st.markdown(f"**Governing relations:** `{model.theory}`")
-        st.markdown("**How to raise the sensitivity:** " + model.levers)
-        if model.family == "Electrical" and model.subfamily == "Piezoresistive":
-            from core.electrical import PIEZORESISTIVE_MATERIALS
-            st.info(PIEZORESISTIVE_MATERIALS[p["material"]]["note"])
-        if model.family == "Electrical" and model.subfamily == "Piezoelectric":
-            from core.electrical import PIEZOELECTRIC_MATERIALS
-            st.info(PIEZOELECTRIC_MATERIALS[p["material"]]["note"])
-    with right:
-        aux = model.aux_curves(p, xlo, xhi, T_cal)
-        if aux:
-            show(viz.aux_fig(aux))
-    st.markdown("**Derived quantities of this design**")
-    st.markdown(help_ui.meaning_table([{"Quantity": k, "Value": fmt(v[0]), "Unit": v[1], "What it means": glossary.short(k),
-                                        "Formula / note": v[2]} for k, v in dv.items()]), unsafe_allow_html=True)
 
-    st.markdown("#### Temperature drift")
-    help_ui.how_to_read("real sensors change with temperature. The left plot shows how the sensitivity changes (in %), the right one how the "
-                        "zero output moves. Flat lines = temperature-stable sensor.")
-    Ts = np.linspace(-40, 125, 45)
-    xg = np.linspace(xlo, xhi, 21)
-    S_T = np.array([np.polyfit(xg, model.response(xg, p, t), 1)[0] for t in Ts])
-    off_T = np.array([model.response(np.array([xlo]), p, t)[0] for t in Ts])
-    S25 = np.polyfit(xg, model.response(xg, p, T_REF), 1)[0]
-    off25 = model.response(np.array([xlo]), p, T_REF)[0]
-    tcs = (np.polyfit(Ts, S_T / S25, 1)[0] * 1e6) if S25 else float("nan")
-    fig = viz.make_subplots(rows=1, cols=2, subplot_titles=("Sensitivity change (% of value at 25 °C)", f"Zero-point shift ({model.y_unit})"))
-    fig.add_trace(viz.go.Scatter(x=Ts, y=(S_T / S25 - 1) * 100, mode="lines", name="ΔS/S", line=dict(color=viz.BLUE, width=2.2),
-                                 hovertemplate="T = %{x:.0f} °C<br>ΔS/S = %{y:.4g} %<extra></extra>"), row=1, col=1)
-    fig.add_trace(viz.go.Scatter(x=Ts, y=off_T - off25, mode="lines", name="offset shift", line=dict(color=viz.ORANGE, width=2.2),
-                                 hovertemplate="T = %{x:.0f} °C<br>Δoffset = %{y:.4g}<extra></extra>"), row=1, col=2)
-    fig.update_layout(template=viz.TEMPLATE, height=340, showlegend=False, margin=dict(l=60, r=20, t=50, b=50),
-                      paper_bgcolor=viz.SURFACE, plot_bgcolor=viz.SURFACE,
-                      font=dict(family="Times New Roman, Times, serif", size=13, color=viz.INK2))
-    fig.update_xaxes(title_text="Temperature (°C)", gridcolor=viz.GRID)
-    fig.update_yaxes(gridcolor=viz.GRID)
-    show(fig)
-    st.caption(f"Temperature coefficient of sensitivity ≈ {fmt(tcs)} ppm/K (linear fit over −40…125 °C). "
-               "This drift is what the ML page's drift-correction task learns to remove.")
+# ---------------------------------------------------------------------------
+# TAB 3 · Market Validation
+# ---------------------------------------------------------------------------
+with tab_mkt:
+    st.markdown(
+        "Products from the unified database that match your selected parameters. "
+        "Expand any item to view its full specification and datasheet link."
+    )
 
-# ============================================================================
-#  TAB 4: data collection
-# ============================================================================
-with tab_data:
-    help_ui.key_terms(["design_log", "csv", "lhs", "features", "target"], "Key terms for data collection")
-    st.markdown("Change the parameters in the sidebar, then **log each design**. The logs are the training data for the "
-                "ML Studio (or download them as CSV).")
-    n_designs = len([r for r in ss["design_log"] if r["sensor"] == model.key])
-    b1, b2, b3 = st.columns(3)
-    if b1.button("➕ Log this design (parameters + figures of merit)", width="stretch", type="primary"):
-        row = design_row(model, p, xlo, xhi, T_cal, extra={
-            "design_id": f"D{len(ss['design_log']) + 1:04d}",
-            "measured_sensitivity": s_disp, "measured_sd_pooled": mt["sd_pooled"], "measured_lod": mt["lod"],
-            "measured_linearity_pct_fs": mt["linearity_pct_fs"], "measured_R2": res.r2, "x_lo": xlo, "x_hi": xhi, "T_C": T_cal})
-        ss["design_log"].append(row)
-        st.toast("Design logged", icon=":material/check:")
-    if b2.button("➕ Log raw calibration readings", width="stretch"):
-        ss["raw_log"].append(add_design_columns(df, model, p, f"D{len(ss['raw_log']) + 1:04d}"))
-        st.toast("Raw readings logged", icon=":material/check:")
-    if b3.button("🎲 Auto-log 30 random designs (±50 % around current)", width="stretch",
-                 help="Latin-hypercube sample of the numeric parameters around your current design, added to the design log."):
-        rng_ = {}
-        for q in numeric_params(model, p):
-            v = float(p[q.key])
-            if v <= 0:
-                continue
-            if q.log:
-                lo_, hi_ = max(q.lo, v / 1.6), min(q.hi, v * 1.6)
-            else:
-                lo_, hi_ = max(q.lo, v - 0.4 * abs(v)), min(q.hi, v + 0.4 * abs(v))
-            if hi_ > lo_:
-                rng_[q.key] = (lo_, hi_)
-        new = sample_designs(model, p, rng_, 30, xlo, xhi, T_cal, seed=len(ss["design_log"]))
-        new.insert(0, "design_id", [f"D{len(ss['design_log']) + i + 1:04d}" for i in range(len(new))])
-        # add fixed parameters so every row has the full parameter set
-        for k, v in p.items():
-            col = f"p_{k}"
-            if col not in new.columns:
-                new[col] = v
-        new["x_lo"], new["x_hi"], new["T_C"] = xlo, xhi, T_cal
-        ss["design_log"].extend(new.to_dict("records"))
-        st.toast("30 designs added", icon=":material/check:")
-        st.rerun()
+    is_custom = (material == CUSTOM_MATERIAL_KEY)
 
-    st.caption(f"Design log: {len(ss['design_log'])} rows ({n_designs} for this sensor).  "
-               f"Raw log: {len(ss['raw_log'])} calibration runs.")
-    if ss["design_log"]:
-        dlog = pd.DataFrame(ss["design_log"])
-        st.markdown("**Design log**")
-        st.dataframe(display_frame(dlog), hide_index=True, width="stretch", height=260)
-        st.download_button("Download design log (CSV)", dlog.to_csv(index=False), "design_log.csv", "text/csv")
-    if ss["raw_log"]:
-        rlog = pd.concat(ss["raw_log"], ignore_index=True)
-        st.markdown("**Raw calibration log**")
-        st.dataframe(display_frame(rlog.head(500)), hide_index=True, width="stretch", height=220)
-        st.download_button("Download raw log (CSV)", rlog.to_csv(index=False), "raw_calibration_log.csv", "text/csv")
-    if ss["design_log"] or ss["raw_log"]:
-        if st.button("Clear logs"):
-            ss["design_log"], ss["raw_log"] = [], []
-            st.rerun()
-    st.info("Download the CSVs above and use your preferred ML tool to analyse the collected designs.", icon=":material/info:")
+    # ---- BPF / FPI Products ----
+    st.markdown("### \U0001f4e6 Matching BPF / FPI Products")
+
+    if is_custom:
+        # Custom mode — show fabrication companies
+        st.info(
+            "\u2139\ufe0f **Custom parameters selected.** The two custom FPI fabricators below "
+            "can manufacture to your specified cavity length, material, and aperture.",
+            icon=":material/precision_manufacturing:",
+        )
+        for cname, cdata in CUSTOM_FPI_COMPANIES.items():
+            with st.expander(f"\U0001f3ed {cname}", expanded=False):
+                st.markdown(cdata["summary"])
+                st.markdown(f"**Website:** [{cdata['url']}]({cdata['url']})")
+    else:
+        matched_bpf = matching_bpf_products(material, float(radius_um), float(cavity_um), float(lam_nm))
+        if not matched_bpf:
+            st.warning("No exact matches found with the current parameters. "
+                       "Try adjusting the material or wavelength.")
+        else:
+            # Group by company
+            by_co: dict[str, list] = {}
+            for prod in matched_bpf:
+                by_co.setdefault(prod["company"], []).append(prod)
+            for co, prods in by_co.items():
+                st.markdown(f"**{co}** \u2014 {len(prods)} matching product(s)")
+                for prod in prods[:20]:   # cap at 20 per company for readability
+                    with st.expander(f"\U0001f4e6 {prod.get('model', '—')}  |  CWL {prod.get('cwl_nm','—')} nm", expanded=False):
+                        col_a, col_b = st.columns(2)
+                        with col_a:
+                            st.markdown(f"**Company:** {prod.get('company','—')}")
+                            st.markdown(f"**Model:** `{prod.get('model','—')}`")
+                            st.markdown(f"**CWL:** {prod.get('cwl_nm','—')} nm (\u00b1{prod.get('cwl_tol_nm','—')} nm)")
+                            st.markdown(f"**FWHM:** {prod.get('fwhm_nm','—')} nm")
+                            st.markdown(f"**Peak transmission:** {prod.get('peak_T', prod.get('min_T_pct','—'))}")
+                            st.markdown(f"**Material:** {prod.get('material','—')}")
+                        with col_b:
+                            st.markdown(f"**Diameter / radius:** {prod.get('diameter_mm','—')} mm / {prod.get('radius_um','—')} \u00b5m")
+                            st.markdown(f"**Cavity length:** {prod.get('cavity_length_um','—')} \u00b5m")
+                            st.markdown(f"**Blocking:** {prod.get('blocking','—')}")
+                            price = prod.get("price_usd")
+                            st.markdown(f"**Price:** {'$' + str(price) + ' USD' if price else 'Contact manufacturer'}")
+                            url = prod.get("url","")
+                            if url:
+                                st.markdown(f"**Product page:** [{url}]({url})")
+
+    # ---- Laser Products ----
+    st.markdown("---")
+    st.markdown("### \U0001f4a1 Matching Laser Sources")
+    matched_lasers = matching_laser_products(float(lam_nm))
+    if not matched_lasers:
+        st.warning(f"No laser products found near {lam_nm} nm in the database.")
+    else:
+        st.caption(f"Showing {len(matched_lasers)} product(s) within \u00b130 nm of {lam_nm} nm.")
+        for prod in matched_lasers:
+            with st.expander(
+                f"\U0001f4a1 {prod['manufacturer']} {prod['model']}  |  "
+                f"{prod['wavelength_nm']} nm  |  {prod['power_mw']} mW",
+                expanded=False,
+            ):
+                col_a, col_b = st.columns(2)
+                with col_a:
+                    st.markdown(f"**Manufacturer:** {prod['manufacturer']}")
+                    st.markdown(f"**Model:** `{prod['model']}`")
+                    st.markdown(f"**Wavelength:** {prod['wavelength_nm']} nm")
+                    st.markdown(f"**Output power:** {prod['power_mw']} mW")
+                with col_b:
+                    st.markdown(f"**Type:** {prod['type']}")
+                    st.markdown(f"**Fiber / output:** {prod['fiber']}")
+                    st.markdown(f"**Linewidth:** {prod.get('linewidth_pm','—')} pm")
+                    st.markdown(f"**Product page:** [{prod['url']}]({prod['url']})")
+
+    # ---- Viewing Screens ----
+    st.markdown("---")
+    st.markdown("### \U0001f4fa Matching Viewing Screens / Diffusers")
+    matched_screens = matching_screen_products(float(lam_nm))
+    if not matched_screens:
+        st.warning(f"No screen products found that cover {lam_nm} nm. "
+                   "Consider a camera-based readout for this wavelength.")
+    else:
+        st.caption(
+            f"Showing {len(matched_screens)} product(s) whose wavelength range covers {lam_nm} nm."
+        )
+        for prod in matched_screens:
+            with st.expander(
+                f"\U0001f4fa {prod['manufacturer']} {prod['model']}  |  "
+                f"{prod['size']}  |  {prod.get('grit','—')}",
+                expanded=False,
+            ):
+                col_a, col_b = st.columns(2)
+                with col_a:
+                    st.markdown(f"**Manufacturer:** {prod['manufacturer']}")
+                    st.markdown(f"**Model:** `{prod['model']}`")
+                    st.markdown(f"**Type:** {prod['type']}")
+                    st.markdown(f"**Size:** {prod['size']}")
+                    st.markdown(f"**Material:** {prod['material']}")
+                with col_b:
+                    st.markdown(f"**Thickness:** {prod['thickness_mm']} mm")
+                    st.markdown(f"**Grit / surface:** {prod.get('grit','—')}")
+                    wl = prod['wavelength_range_nm']
+                    st.markdown(f"**Wavelength range:** {wl[0]}\u2013{wl[1]} nm")
+                    st.markdown(f"**Transmission:** {prod['transmission']}")
+                    st.markdown(f"**Note:** _{prod.get('note','')}_")
+                    st.markdown(f"**URL:** [{prod['url']}]({prod['url']})")

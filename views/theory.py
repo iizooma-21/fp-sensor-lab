@@ -1,87 +1,339 @@
-"""Theory page: optical sensor theory — WGM, FBG, Fabry-Perot, SPR, plus Assumptions and References."""
+"""Theory page — FPI temperature sensing, resonance frequency shift, calibration methodology."""
 import streamlit as st
 
 from core import branding
 
-st.markdown(branding.header_html("Theory — Optical Sensors",
-                                 "The sensor-technology science behind the Fabry-Perot interferometer and "
-                                 "related optical sensors — use it to justify the models in your report."),
-            unsafe_allow_html=True)
+st.markdown(branding.css("light"), unsafe_allow_html=True)
 
-tabs = st.tabs(["Optical: WGM", "Optical: FBG / Fabry-Perot / SPR", "Assumptions", "References"])
+st.markdown(
+    branding.header_html(
+        "Theory",
+        "Optical sensing principles, Fabry\u2013P\u00e9rot interferometry, "
+        "and calibration methodology for temperature sensing",
+    ),
+    unsafe_allow_html=True,
+)
 
-# ---------------------------------------------------------------------------
+tabs = st.tabs([
+    "\U0001f52d FPI & Temperature Sensing",
+    "\U0001f4f3 Resonance Frequency Shift",
+    "\U0001f4ca Calibration Methodology",
+    "\u2139\ufe0f Assumptions",
+    "\U0001f4da References",
+])
+
+# ===========================================================================
+# TAB 1 · FPI & Temperature Sensing
+# ===========================================================================
 with tabs[0]:
-    st.subheader("Whispering-gallery-mode (WGM) resonators")
-    st.markdown("Light circulating along the rim of a microsphere, microtoroid, microring or microbubble resonates when an integer number "
-                "of wavelengths fits the optical path:")
-    st.latex(r"2\pi R\,n_{eff}=m\lambda\;\;\Rightarrow\;\;\lambda_m=\frac{2\pi R\,n_{eff}}{m},\qquad \mathrm{FSR}\approx\frac{\lambda^2}{2\pi R\,n_g}")
-    st.markdown("The evanescent tail of the mode samples the surrounding analyte. A change of its refractive index $n_s$ shifts the resonance; "
-                "$\\eta$ is the fraction of the mode energy in the analyte:")
-    st.latex(r"\frac{\Delta\lambda}{\lambda}=\frac{\eta\,\Delta n_s}{n_{eff}}\;\;\Rightarrow\;\; S=\frac{d\lambda}{dn_s}=\frac{\lambda\,\eta}{n_{eff}}\ \ [\text{nm/RIU}]")
-    st.markdown(r"For microspheres and microtoroids the app estimates $\eta\approx(\lambda/2\pi R n)^{2/3}$ (a scaling law, valid for $R\gg\lambda$); for rings and microbubbles $\eta$ "
-                "is a design input (waveguide geometry / wall thickness).")
-    st.markdown("**Linewidth and detection limit.** The loaded quality factor gives the linewidth $\\Gamma=\\lambda/Q$. Fitting a Lorentzian of depth $A$ "
-                "sampled with $N_\\Gamma$ points per linewidth at dip-depth-to-noise ratio $\\mathrm{SNR}=A/\\sigma_n$ gives the Cramér-Rao bound for the resonance position:")
-    st.latex(r"\sigma_\lambda=\Gamma\sqrt{\frac{2}{\pi N_\Gamma}}\,\frac{1}{\mathrm{SNR}},\qquad \mathrm{LOD}=\frac{3\sigma_\lambda}{S}")
-    st.markdown("**Temperature cross-sensitivity** (the main practical problem): thermo-optic effect + thermal expansion + the thermo-optic coefficient of water ($-10^{-4}$/K):")
-    st.latex(r"\frac{d\lambda}{dT}=\lambda\left[\alpha+\frac{1}{n_{eff}}\frac{dn}{dT}+\frac{\eta}{n_{eff}}\frac{dn_{water}}{dT}\right]")
-    st.markdown("Silica gives $\\approx 14$ pm/K at 1550 nm, silicon $\\approx 90$ pm/K; a 10 mK fluctuation is therefore comparable to a $10^{-5}$ RIU signal.")
+    st.subheader("Extrinsic Fabry\u2013P\u00e9rot Interferometer (EFPI)")
 
-# ---------------------------------------------------------------------------
-with tabs[1]:
-    st.subheader("Fibre Bragg grating (FBG)")
-    st.latex(r"\lambda_B=2n_{eff}\Lambda,\qquad \frac{\Delta\lambda_B}{\lambda_B}=(1-p_e)\,k_t\,\varepsilon+(\alpha+\xi)\,\Delta T,\qquad p_e=\frac{n^2}{2}\big[p_{12}-\nu(p_{11}+p_{12})\big]")
-    st.markdown("With $p_e\\approx0.22$ this gives about $1.2$ pm/$\\mu\\varepsilon$ and $13$ pm/K at 1550 nm; $k_t$ is the strain-transfer efficiency of the bond. "
-                "A temperature error of 1 K is therefore read as roughly $11\\,\\mu\\varepsilon$ (cross-sensitivity). Reflection linewidth of a uniform grating of length $L_g$ and index modulation $\\delta n$:")
-    st.latex(r"\Delta\lambda_{FWHM}\approx\lambda_B\sqrt{\left(\frac{\delta n}{2n_{eff}}\right)^2+\left(\frac{\Lambda}{L_g}\right)^2}")
-    st.subheader("Extrinsic Fabry-Perot interferometer (EFPI) pressure sensor")
-    st.markdown("A fibre end and a thin diaphragm form a cavity of length $L$. Centre deflection of a clamped circular diaphragm (radius $r$, thickness $h$), "
-                "phase change and the interferometric output near quadrature:")
-    st.latex(r"w_0=\frac{3(1-\nu^2)P\,r^4}{16\,E\,h^3},\qquad \Delta\varphi=\frac{4\pi w_0}{\lambda},\qquad I=I_0\big[1+V\sin(\varphi_b+\Delta\varphi)\big]")
-    st.markdown("Fringe visibility drops with cavity length because of the Gaussian-beam divergence "
-                r"($V=V_0/\sqrt{1+(2L\lambda/\pi w_m^2)^2}$, $w_m\approx5.2\,\mu$m). The maximum slope is at quadrature. "
-                "A **sealed** cavity contains trapped gas that expands with temperature, giving an error $\\Delta P\\approx P_{atm}\\Delta T/T\\approx0.34$ kPa/K. "
-                "Noise: shot noise $\\sqrt{2qI}$, transimpedance thermal noise $\\sqrt{4k_BT/R_f}$ and laser relative-intensity noise. "
-                r"Diaphragm resonance: $f_1=\dfrac{10.21}{2\pi r^2}\sqrt{D/(\rho h)}$.")
-    st.subheader("Surface plasmon resonance (Kretschmann configuration)")
-    st.markdown("A TM-polarised beam in a prism excites a surface plasmon on a thin metal film when the in-plane wave-vector of the incident light matches that of the plasmon:")
-    st.latex(r"k_x=\frac{2\pi}{\lambda}n_p\sin\theta=\mathrm{Re}\,k_{sp},\qquad k_{sp}=\frac{2\pi}{\lambda}\sqrt{\frac{\varepsilon_m n_s^2}{\varepsilon_m+n_s^2}}")
-    st.markdown("The app computes the full three-layer (prism / metal / analyte) Fresnel reflectance and finds the reflectance minimum:")
-    st.latex(r"R(\theta)=\left|\frac{r_{01}+r_{12}e^{2ik_{z1}d}}{1+r_{01}r_{12}e^{2ik_{z1}d}}\right|^2,\qquad r_{ij}=\frac{k_{zi}/\varepsilon_i-k_{zj}/\varepsilon_j}{k_{zi}/\varepsilon_i+k_{zj}/\varepsilon_j}")
-    st.latex(r"S=\frac{d\theta_{SPR}}{dn_s}\ [\text{deg/RIU}],\qquad \mathrm{FoM}=\frac{S}{\Delta\theta_{FWHM}}")
-    st.markdown("Metal permittivities at 633 nm are taken from Johnson & Christy (gold $n=0.18+3.40i$, silver $n=0.06+4.27i$). Angle noise uses the same "
-                "Cramér-Rao expression as the WGM with the dip depth included.")
-
-# ---------------------------------------------------------------------------
-with tabs[2]:
-    st.subheader("Assumptions and limits of the models")
     st.markdown(
-        "- All models are **analytical, first-order models** for teaching and design exploration. They capture the dominant physics and its trade-offs, not every second-order effect.\n"
-        "- Material constants are typical literature values. The temperature coefficients of silicon piezoresistance versus doping are **digitised trends** "
-        "(after Kanda 1982) and the temperature coefficients of $d$ for piezo-ceramics are indicative; enter datasheet values with the *Custom* material for your own device.\n"
-        "- The diaphragm formulas assume small deflection (plate theory); the app warns above $w_0/h=0.5$. The membrane-stiffening factor is a simplified correction.\n"
-        "- The **evanescent fraction** of microspheres/microtoroids uses a scaling law; for a specific resonator compute $\\eta$ from the mode profile or use the manual value.\n"
-        "- The spectral read-out noise uses the Cramér-Rao bound of a Lorentzian line shape (also used for the FBG as an approximation). Real interrogators add laser, thermal and mechanical noise.\n"
-        "- SPR uses a fixed wavelength of 633 nm and bulk refractive-index sensing; the temperature effect enters through the water thermo-optic coefficient only.\n"
-        "- The virtual experiment treats reading noise as Gaussian and independent. Real data may show drift, colored noise and non-Gaussian outliers.\n"
-        "- The machine-learning models learn from what the simulator generates; they are a way to study the learning workflow and surrogate modelling, and they reproduce the physics "
-        "they were trained on rather than discover unknown physics. With real measurements the same pages apply unchanged."
+        "An EFPI consists of a fibre end and a reflecting diaphragm (or etalon) separated by a cavity "
+        "of length \\(L\\). Light reflected from the two surfaces interferes; the intensity at the "
+        "photodetector oscillates as the optical path length (OPL) changes:"
+    )
+    st.latex(r"I = I_0\!\left[1 + V\sin\!\left(\varphi_b + \Delta\varphi\right)\right], \quad"
+             r"\Delta\varphi = \frac{4\pi}{\lambda}\,\Delta(\mathrm{OPL})")
+
+    st.markdown(
+        "\\(V\\) is the fringe visibility, which falls as the cavity lengthens due to Gaussian-beam "
+        "divergence (mode-field radius \\(w_m \\approx 5.2\\,\\mu\\mathrm{m}\\)):"
+    )
+    st.latex(r"V = \frac{V_0}{\sqrt{1+\!\left(\dfrac{2L\lambda}{\pi w_m^2}\right)^{\!2}}}")
+
+    st.markdown("The maximum sensitivity is achieved at **quadrature** (\\(\\varphi_b = \\pi/2\\)).")
+
+    st.subheader("Temperature Sensing with an FPI Cavity")
+
+    st.markdown(
+        "For temperature sensing, the optical path length changes via two mechanisms acting on the "
+        "cavity material or spacer:"
+    )
+    st.markdown("**1. Thermal expansion** \u2014 the physical length \\(L_0\\) increases linearly with temperature:")
+    st.latex(r"\Delta L = \alpha_L\, L_0\, \Delta T")
+    st.markdown(
+        "where \\(\\alpha_L\\) is the linear thermal-expansion coefficient of the cavity material \\([\\mathrm{K}^{-1}]\\)."
     )
 
-# ---------------------------------------------------------------------------
+    st.markdown("**2. Thermo-optic effect** \u2014 the refractive index \\(n\\) changes with temperature:")
+    st.latex(r"\Delta n = \frac{dn}{dT}\,\Delta T")
+
+    st.markdown("The net optical-path change and resulting phase shift:")
+    st.latex(r"\Delta\mathrm{OPL} = 2\!\left(n\,\alpha_L + \frac{dn}{dT}\right)\!L_0\,\Delta T")
+    st.latex(r"\Delta\varphi = \frac{4\pi L_0}{\lambda}\!\left(n\alpha_L + \frac{dn}{dT}\right)\!\Delta T"
+             r"\;\equiv\; S_\varphi\,\Delta T")
+
+    st.markdown("The temperature sensitivity of the interferometric voltage output near quadrature:")
+    st.latex(r"S = \frac{dV}{dT} = K\,V\,\cos(\varphi_b)\cdot S_\varphi"
+             r"= K\,V\,\cos(\varphi_b)\cdot\frac{4\pi L_0}{\lambda}\!\left(n\alpha_L+\frac{dn}{dT}\right)")
+    st.markdown(
+        "where \\(K = 0.9\\,P_{\\mathrm{rx}}\\,R_f\\) is the mean detector voltage "
+        "(photoresponsivity \\(\\approx 0.9\\) A/W, received power \\(P_{\\mathrm{rx}}\\), "
+        "transimpedance gain \\(R_f\\))."
+    )
+
+    st.subheader("Noise Budget")
+    st.markdown("Three independent noise sources add in quadrature to give the total current noise:")
+    st.latex(r"i_n = \sqrt{i_{\mathrm{shot}}^2 + i_{\mathrm{thermal}}^2 + i_{\mathrm{RIN}}^2}")
+    st.latex(r"i_{\mathrm{shot}}=\sqrt{2qI_{dc}},\quad"
+             r"i_{\mathrm{thermal}}=\sqrt{\frac{4k_BT_K}{R_f}},\quad"
+             r"i_{\mathrm{RIN}}=I_{dc}\cdot 10^{\mathrm{RIN}_{\mathrm{dB}}/20}")
+    st.markdown(
+        "The voltage noise standard deviation (single reading, measurement bandwidth \\(B\\)):"
+    )
+    st.latex(r"\sigma_V = i_n\,\sqrt{B}\,R_f \quad [\mathrm{mV}]")
+
+    st.subheader("Detection Limit and Signal-to-Noise Ratio")
+    st.latex(r"\mathrm{LOD} = \frac{3\sigma_V}{S},\quad"
+             r"\mathrm{SNR} = \frac{S\,\Delta T_{\mathrm{FS}}}{\sigma_V}")
+    st.markdown(
+        "where \\(\\Delta T_{\\mathrm{FS}} = T_{\\mathrm{max}} - T_{\\mathrm{min}}\\) is the full-scale temperature range."
+    )
+
+    st.subheader("Diaphragm Resonance Frequency")
+    st.markdown(
+        "The fundamental resonance frequency of a clamped circular diaphragm (radius \\(r\\), "
+        "thickness \\(h\\), flexural rigidity \\(D\\), density \\(\\rho\\)):"
+    )
+    st.latex(r"f_1 = \frac{10.21}{2\pi r^2}\sqrt{\frac{D}{\rho h}},\quad"
+             r"D = \frac{Eh^3}{12(1-\nu^2)}")
+    st.markdown(
+        "This sets the vibration-rejection cut-off; mechanical vibrations below \\(f_1\\) can be "
+        "mistaken for temperature changes unless actively compensated."
+    )
+
+    st.subheader("Material Properties for Temperature Sensing")
+    st.markdown(
+        "The table below lists the material properties stored in the database. "
+        "\\(n\\) is the refractive index, \\(dn/dT\\) the thermo-optic coefficient, "
+        "and \\(\\alpha_L\\) the linear thermal-expansion coefficient."
+    )
+    from core.databases import TEMP_MATERIALS
+    rows_m = []
+    for mname, mp in TEMP_MATERIALS.items():
+        rows_m.append({
+            "Material": mname,
+            "n": f"{mp['n']:.3f}",
+            "dn/dT [×10⁻⁵ K⁻¹]": f"{mp['dn_dT']*1e5:.2f}",
+            "α_L [×10⁻⁶ K⁻¹]": f"{mp['alpha']*1e6:.2f}",
+            "E [GPa]": f"{mp['E']:.0f}",
+        })
+    import pandas as pd
+    st.dataframe(pd.DataFrame(rows_m), hide_index=True, use_container_width=True)
+
+
+# ===========================================================================
+# TAB 2 · Resonance Frequency Shift
+# ===========================================================================
+with tabs[1]:
+    st.subheader("Temperature Sensing via Resonance Frequency Shift")
+
+    st.markdown(
+        "An alternative and complementary detection principle is to track the **mechanical resonance "
+        "frequency** \\(f_1\\) of the diaphragm rather than the optical fringe phase. Because "
+        "the elastic modulus \\(E\\), density \\(\\rho\\), and geometry all change with temperature, "
+        "\\(f_1\\) itself is temperature-dependent."
+    )
+
+    st.markdown("### Fundamental Resonance")
+    st.markdown(
+        "For a clamped circular plate of radius \\(r\\), thickness \\(h\\), "
+        "Young's modulus \\(E(T)\\), Poisson ratio \\(\\nu\\), and density \\(\\rho(T)\\):"
+    )
+    st.latex(r"f_1(T) = \frac{10.21}{2\pi r^2(T)}\sqrt{\frac{E(T)\,h^2(T)}{12\rho(T)(1-\nu^2)}}")
+
+    st.markdown("### Temperature Sensitivity of Resonance Frequency")
+    st.markdown(
+        "Using a first-order perturbation expansion around a reference temperature \\(T_0\\), "
+        "and noting that \\(r(T) \\approx r_0(1+\\alpha_L \\Delta T)\\) while "
+        "\\(h(T) \\approx h_0(1+\\alpha_L \\Delta T)\\):"
+    )
+    st.latex(r"\frac{1}{f_1}\frac{df_1}{dT} \approx \frac{1}{2}\frac{1}{E}\frac{dE}{dT}"
+             r"- \frac{1}{2}\frac{1}{\rho}\frac{d\rho}{dT} - \alpha_L")
+    st.markdown(
+        "For most metals and semiconductors \\(dE/dT < 0\\) (softening), so \\(f_1\\) decreases "
+        "with temperature. The relative sensitivity \\(S_{f_1} = (1/f_1)(df_1/dT)\\) is typically "
+        "in the range \\(-10\\) to \\(-100\\) ppm/K."
+    )
+
+    st.markdown("### Practical Measurement")
+    st.markdown(
+        "To use resonance-frequency sensing, the diaphragm is typically excited by an acoustic or "
+        "photothermal transient and the ring-down frequency is tracked with a phase-locked loop or "
+        "FFT algorithm. This method is immune to slow optical drift but requires dynamic excitation "
+        "and is better suited to slowly varying temperatures (quasi-static sensing)."
+    )
+    st.markdown(
+        "The **combined FPI + resonance** approach uses interferometric sensing for fast transients "
+        "and resonance tracking for absolute temperature calibration. The two signals cross-check "
+        "one another, eliminating drift."
+    )
+
+    st.markdown("### Cascaded FPI and Vernier Effect")
+    st.markdown(
+        "When two FPI cavities of slightly different lengths \\(L_1\\) and \\(L_2\\) are placed in "
+        "series, the transmission spectrum exhibits a **Vernier envelope** whose free spectral range "
+        "(FSR) is amplified:"
+    )
+    st.latex(r"\mathrm{FSR_{Vernier}} = \frac{\mathrm{FSR_1}\cdot\mathrm{FSR_2}}{\left|\mathrm{FSR_1}-\mathrm{FSR_2}\right|}"
+             r"\quad\Rightarrow\quad M = \frac{\mathrm{FSR_{Vernier}}}{\mathrm{FSR_{min}}}")
+    st.markdown(
+        "The sensitivity of the envelope peak to temperature is amplified by the same factor \\(M\\), "
+        "enabling sub-millikelvin detection limits with standard spectrometers. "
+        "This technique has been demonstrated for both fibre-tip and planar FPI configurations."
+    )
+
+
+# ===========================================================================
+# TAB 3 · Calibration Methodology
+# ===========================================================================
+with tabs[2]:
+    st.subheader("Calibration Characteristics and How They Are Calculated")
+
+    st.markdown(
+        "A calibration is the process of relating the sensor output \\(V_{\\mathrm{out}}\\) "
+        "to the measurand temperature \\(T\\) under controlled conditions. "
+        "The following quantities are defined and computed by the Sensor Lab."
+    )
+
+    st.markdown("### Calibration Curve")
+    st.markdown(
+        "An \\(n\\)th-order polynomial is fitted to the \\(N = n_{\\mathrm{levels}} "
+        "\\times n_{\\mathrm{repeats}}\\) readings by (optionally weighted) least squares:"
+    )
+    st.latex(r"V_{\mathrm{out}} = a_n T^n + a_{n-1}T^{n-1}+\cdots+a_1 T + a_0")
+    st.markdown(
+        "The **sensitivity** is the slope of the fitted curve: \\(S = dV_{\\mathrm{out}}/dT\\). "
+        "For a linear calibration \\(S = a_1\\); for higher orders it is the mean slope "
+        "\\((V_{\\mathrm{out}}(T_{\\mathrm{max}}) - V_{\\mathrm{out}}(T_{\\mathrm{min}})) / "
+        "\\Delta T_{\\mathrm{FS}}\\)."
+    )
+
+    st.markdown("### Inverse Calibration")
+    st.markdown(
+        "The inverse calibration reads a measured voltage back to a temperature estimate \\(\\hat{T}\\). "
+        "For a first-order (linear) polynomial:"
+    )
+    st.latex(r"\hat{T} = \frac{V_{\mathrm{out}} - a_0}{a_1}")
+    st.markdown(
+        "For higher-order polynomials, \\(\\hat{T}\\) is obtained by numerical root-finding on the "
+        "monotonic branch of the calibration curve within the calibrated range."
+    )
+
+    st.markdown("### Noise and Standard Deviation")
+    st.markdown(
+        "The **pooled standard deviation** \\(\\sigma_p\\) is the root-mean-square of the standard "
+        "deviations at all calibration levels:"
+    )
+    st.latex(r"\sigma_p = \sqrt{\frac{1}{L}\sum_{i=1}^{L}s_i^2}")
+    st.markdown(
+        "where \\(s_i\\) is the sample standard deviation at level \\(i\\) and \\(L\\) is the "
+        "number of calibration levels."
+    )
+
+    st.markdown("### Limit of Detection (LOD)")
+    st.markdown(
+        "The IUPAC definition uses the standard deviation at the lowest calibration level \\(\\sigma_0\\):"
+    )
+    st.latex(r"\mathrm{LOD}_{\mathrm{IUPAC}} = \frac{3\,\sigma_0}{S}")
+    st.markdown("The ICH Q2 definition uses the residual standard deviation of the fit:")
+    st.latex(r"\mathrm{LOD}_{\mathrm{ICH}} = \frac{3.3\,s_{\mathrm{res}}}{S}")
+
+    st.markdown("### Nonlinearity")
+    st.markdown(
+        "The percentage nonlinearity is the maximum deviation of the level means from the best-fit "
+        "straight line, expressed as a percentage of the full-scale output:"
+    )
+    st.latex(r"\mathrm{NL}\,[\%\,\mathrm{FS}] = \frac{\max_i\lvert\bar{y}_i - \hat{y}^{\mathrm{lin}}_i\rvert}{\mathrm{FS}}\times 100")
+
+    st.markdown("### Repeatability")
+    st.latex(r"\mathrm{Repeatability}\,[\%\,\mathrm{FS}] = \frac{2\,s_{\max}}{\mathrm{FS}}\times 100")
+
+    st.markdown("### Hysteresis")
+    st.markdown(
+        "Measured only when both up and down sweeps are present. The peak absolute difference "
+        "between the mean up-sweep and down-sweep outputs at each level:"
+    )
+    st.latex(r"\mathrm{Hysteresis}\,[\%\,\mathrm{FS}] = "
+             r"\frac{\max_i\lvert\bar{y}_i^{\uparrow}-\bar{y}_i^{\downarrow}\rvert}{\mathrm{FS}}\times 100")
+
+    st.markdown("### Dynamic Range and SNR")
+    st.latex(r"\mathrm{SNR}\,[\mathrm{dB}] = 20\log_{10}\!\left(\frac{\mathrm{FS}}{\sigma_p}\right)")
+    st.latex(r"\mathrm{Dynamic\;range}\,[\mathrm{dB}] = 20\log_{10}\!\left(\frac{\mathrm{FS}}{3\sigma_p}\right)")
+
+    st.markdown("### Coefficient of Determination \\(R^2\\)")
+    st.latex(r"R^2 = 1 - \frac{SS_{\mathrm{res}}}{SS_{\mathrm{tot}}}, \quad"
+             r"R^2_{\mathrm{adj}} = 1-(1-R^2)\frac{N-1}{N-(n+1)}")
+
+
+# ===========================================================================
+# TAB 4 · Assumptions
+# ===========================================================================
 with tabs[3]:
+    st.subheader("Assumptions and Limits of the Model")
+    st.markdown(
+        "- The interferometric response model is a **first-order analytical model** for design "
+        "exploration and teaching. It captures the dominant physics and trade-offs but not every "
+        "second-order effect.\n"
+        "- **Material constants** are typical literature values. The thermo-optic coefficients "
+        "(dn/dT) and thermal-expansion coefficients (\\(\\alpha_L\\)) vary with temperature and "
+        "wavelength; the values stored are representative of room temperature near 633 nm or 1550 nm. "
+        "Use datasheet values for your specific operating condition.\n"
+        "- The **Gaussian-beam visibility model** \\(V = V_0/\\sqrt{1+(2L\\lambda/\\pi w_m^2)^2}\\) "
+        "assumes a perfect TEM\\(_{00}\\) mode with \\(w_m = 5.2\\,\\mu\\mathrm{m}\\). "
+        "Real fibres may have different mode-field radii; adjust \\(V_0\\) accordingly.\n"
+        "- The model uses **quadrature bias** (\\(\\varphi_b = \\pi/2\\)) for maximum linear range. "
+        "Real implementations require active or passive quadrature control.\n"
+        "- **Shot, thermal, and RIN noise** are treated as white Gaussian and independent. "
+        "Real readout chains add flicker noise, digitisation noise, and mechanical noise.\n"
+        "- The **virtual experiment** generates readings with Gaussian noise and independent levels. "
+        "Real data may exhibit drift, correlated noise, non-Gaussian outliers, and systematic errors.\n"
+        "- **Diaphragm resonance** uses the clamped circular plate formula (Kirchhoff plate theory, "
+        "small deflection). Composite structures or large deflections require finite-element analysis.\n"
+        "- The **BPF product database** was compiled from public catalogue pages as of November 2026 "
+        "and is not exhaustive. Pricing, availability, and specifications should be confirmed with the "
+        "manufacturer before procurement.\n"
+        "- **Newport filter cavity lengths** are listed as 5000 µm (representative). "
+        "The actual spacer thickness is not publicly stated and must be confirmed with Newport.\n"
+        "- **Andover filter materials** are listed as effective-index composites. "
+        "The exact layer composition and thermal coefficients are proprietary."
+    )
+
+
+# ===========================================================================
+# TAB 5 · References
+# ===========================================================================
+with tabs[4]:
     st.subheader("References")
     st.markdown(
         "1. J. Fraden, *Handbook of Modern Sensors: Physics, Designs, and Applications*, Springer.\n"
-        "2. S. P. Timoshenko and S. Woinowsky-Krieger, *Theory of Plates and Shells*, McGraw-Hill (clamped plate stresses and deflections).\n"
-        "3. K. J. Vahala, \"Optical microcavities\", *Nature* **424**, 839 (2003).\n"
-        "4. F. Vollmer and S. Arnold, \"Whispering-gallery-mode biosensing: label-free detection down to single molecules\", *Nature Methods* **5**, 591 (2008).\n"
-        "5. A. Othonos and K. Kalli, *Fiber Bragg Gratings: Fundamentals and Applications*, Artech House; K. O. Hill and G. Meltz, *J. Lightwave Technol.* **15**, 1263 (1997).\n"
-        "6. J. Homola, \"Surface plasmon resonance sensors for detection of chemical and biological species\", *Chem. Rev.* **108**, 462 (2008).\n"
-        "7. P. B. Johnson and R. W. Christy, \"Optical constants of the noble metals\", *Phys. Rev. B* **6**, 4370 (1972).\n"
-        "8. S. M. Kay, *Fundamentals of Statistical Signal Processing, Vol. I: Estimation Theory*, Prentice Hall (Cramér-Rao bound).\n"
-        "9. ICH Harmonised Guideline Q2(R1), *Validation of Analytical Procedures* (limit of detection / quantification).\n"
-        "10. JCGM 100:2008 (GUM), *Evaluation of measurement data - Guide to the expression of uncertainty in measurement*."
+        "2. S. P. Timoshenko and S. Woinowsky-Krieger, "
+        "*Theory of Plates and Shells*, McGraw-Hill "
+        "(clamped plate deflection and resonance formulae).\n"
+        "3. Y. J. Rao, \"In-fibre Bragg grating sensors\", "
+        "*Measurement Science and Technology* **8**, 355 (1997).\n"
+        "4. C. E. Lee and H. F. Taylor, "
+        "\"Fiber-optic Fabry-Perot temperature sensor using a low-coherence light source\", "
+        "*Journal of Lightwave Technology* **9**, 129 (1991).\n"
+        "5. Z. L. Ran *et al.*, \"Thin-film thermocouple integrated EFPI temperature sensor\", "
+        "*Optics Express* (various years; see instrument-specific references).\n"
+        "6. P.-P. Ding *et al.*, "
+        "\"Enhanced sensitivity in temperature and current sensing via cascaded Fabry\u2013P\u00e9rot "
+        "interferometers and Vernier effect\", *Measurement* (2026) — available in the Papers folder.\n"
+        "7. S. M. Kay, *Fundamentals of Statistical Signal Processing, Vol. I: Estimation Theory*, "
+        "Prentice Hall (Cram\u00e9r\u2013Rao bound).\n"
+        "8. ICH Harmonised Guideline Q2(R1), "
+        "*Validation of Analytical Procedures* (LOD / LOQ definitions).\n"
+        "9. JCGM 100:2008 (GUM), "
+        "*Evaluation of measurement data \u2014 Guide to the expression of uncertainty in measurement*.\n"
+        "10. Alluxa product pages: https://alluxa.com/optical-filter-catalog/bandpass/single-band/\n"
+        "11. Andover Corporation, 2019 Standard Bandpass Filter Catalogue.\n"
+        "12. Newport Bandpass Filters: https://www.newport.com/f/bandpass-filters\n"
+        "13. Thorlabs, Edmund Optics, OptoSigma, Knight Optical — product pages as cited in the "
+        "Market Validation database."
     )
-    st.caption("Please check page numbers and editions against the original sources before citing them in your thesis.")
+    st.caption(
+        "Please verify page numbers and editions against the original sources before citing "
+        "them in your thesis or report."
+    )
