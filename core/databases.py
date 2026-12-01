@@ -39,12 +39,12 @@ TEMP_MATERIALS: dict[str, dict] = {
         "E": 250.0, "nu": 0.23, "rho": 3100.0,
         "note": "LPCVD Si₃N₄. Low-loss waveguide material, moderately high thermo-optic coefficient.",
     },
-    "Composite n\u2091\u2092\u2092=1.45": {
+    "Composite n_eff=1.45": {
         "n": 1.45, "dn_dT": 5.0e-6, "alpha": 3.0e-6,
         "E": 70.0, "nu": 0.20, "rho": 2200.0,
         "note": "Andover Type-2 filter stack with effective index n*=1.45 (low-index multilayer composite).",
     },
-    "Composite n\u2091\u2092\u2092=2.05": {
+    "Composite n_eff=2.05": {
         "n": 2.05, "dn_dT": 8.0e-6, "alpha": 3.5e-6,
         "E": 70.0, "nu": 0.25, "rho": 2500.0,
         "note": "Andover Type-2 filter stack with effective index n*=2.05 (high-index multilayer composite).",
@@ -147,7 +147,7 @@ _AND_SPECS = [
 ANDOVER_PRODUCTS: list[dict] = []
 for _diam_str, _radius_um in [("12.5", 6250.0), ("25", 12500.0), ("50", 25000.0)]:
     for _no, _line, _cwl, _fwhm, _minT, _n, _thick, _pfx in _AND_SPECS:
-        _mat = f"Composite n\u2091\u2092\u2092={_n:.2f}"
+        _mat = f"Composite n_eff={_n:.2f}"
         ANDOVER_PRODUCTS.append(dict(
             company="Andover", model=f"{_pfx}-{_diam_str}", spectral_line=_line,
             cwl_nm=_cwl, fwhm_nm=_fwhm, min_T_pct=_minT,
@@ -427,3 +427,33 @@ def matching_screen_products(wavelength_nm: float) -> list[dict]:
     """Return screen/diffuser products whose wavelength range covers the selected wavelength."""
     return [p for p in SCREEN_PRODUCTS
             if p["wavelength_range_nm"][0] <= wavelength_nm <= p["wavelength_range_nm"][1]]
+
+
+# =============================================================================
+#  Material-specific discrete slider value sets  (units: mm)
+# =============================================================================
+
+def material_radii_mm(material: str) -> list[float]:
+    """Sorted list of unique aperture radii [mm] available for a given material."""
+    out = sorted(set(
+        round(p["radius_um"] / 1000.0, 3)
+        for p in ALL_BPF_PRODUCTS
+        if p["material"] == material
+    ))
+    return out if out else [6.25, 10.1, 12.5, 25.0]   # fallback
+
+
+def material_cavities_mm(material: str, radius_mm: float | None = None) -> list[float]:
+    """Sorted list of unique cavity lengths [mm] available for a material (and optionally radius)."""
+    out = sorted(set(
+        round(p["cavity_length_um"] / 1000.0, 3)
+        for p in ALL_BPF_PRODUCTS
+        if p["material"] == material
+        and (radius_mm is None
+             or abs(p["radius_um"] / 1000.0 - radius_mm) < 0.5)
+    ))
+    return out if out else [2.0, 3.3, 5.0, 5.4, 5.9, 6.4, 6.9, 7.9]   # fallback
+
+
+# All materials from TEMP_MATERIALS (used in custom mode)
+ALL_TEMP_MATERIAL_KEYS: list[str] = sorted(TEMP_MATERIALS.keys())
