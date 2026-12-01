@@ -16,16 +16,22 @@ from core import branding, glossary, help_ui, viz
 from core.analysis import (analyze_calibration, display_frame,
                              equation_latex, fmt, inverse_equation_latex)
 from core.base import T_REF
-from core.databases import (
-    ALL_BPF_MATERIALS, ALL_TEMP_MATERIAL_KEYS,
-    CUSTOM_MATERIAL_KEY, CUSTOM_FPI_COMPANIES,
-    FRINGE_VISIBILITY_VALS, LASER_WAVELENGTHS_NM,
-    LASER_LINEWIDTH_PM, RECEIVED_POWER_UW, TIA_GAIN_KOHM,
-    TEMP_MATERIALS,
-    material_radii_mm, material_cavities_mm,
-    matching_bpf_products, matching_laser_products,
-    matching_screen_products,
-)
+try:
+    from core.databases import (
+        ALL_BPF_MATERIALS, ALL_TEMP_MATERIAL_KEYS,
+        CUSTOM_MATERIAL_KEY, CUSTOM_FPI_COMPANIES,
+        FRINGE_VISIBILITY_VALS, LASER_WAVELENGTHS_NM,
+        LASER_LINEWIDTH_PM, RECEIVED_POWER_UW, TIA_GAIN_KOHM,
+        TEMP_MATERIALS,
+        material_radii_mm, material_cavities_mm,
+        matching_bpf_products, matching_laser_products,
+        matching_screen_products,
+    )
+except Exception as _db_err:
+    import traceback as _tb
+    st.error("**databases import failed — diagnostic info (not a secret):**")
+    st.code(f"{type(_db_err).__name__}: {_db_err}\n\n{_tb.format_exc()}", language="text")
+    st.stop()
 from core.experiment import ExperimentSettings, add_design_columns, run_experiment
 from core.sweeps import (design_row, elasticities, numeric_params,
                           param_values, sample_designs, sweep_2d, sweep_parameter)

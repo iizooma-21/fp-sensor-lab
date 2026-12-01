@@ -13,7 +13,7 @@ from __future__ import annotations
 #  Material properties for temperature sensing
 #  Keys: n, dn_dT [1/K], alpha [1/K], E [GPa], nu, rho [kg/m³], note
 # =============================================================================
-TEMP_MATERIALS: dict[str, dict] = {
+TEMP_MATERIALS = {
     "Fused Silica": {
         "n": 1.457, "dn_dT": 1.1e-5, "alpha": 0.55e-6,
         "E": 73.0, "nu": 0.17, "rho": 2200.0,
@@ -68,7 +68,7 @@ _A = dict(company="Alluxa", diameter_mm=25.0, radius_um=12500.0,
           blocking="OD4", assembly="Anodized aluminum ring", assembly_thickness_mm=5.0,
           cwl_tol_nm=2, fwhm_nm=10, fwhm_tol_nm=2)
 
-ALLUXA_PRODUCTS: list[dict] = [
+ALLUXA_PRODUCTS = [
     {**_A, "model":"310-10 OD4",  "cwl_nm":310,  "peak_T":">70%", "material":"Fused Silica",
      "filter_thickness_mm":2.0, "cavity_length_um":2000.0,
      "blocking_range":"200–295; 325–1200 nm", "price_usd":329,
@@ -144,7 +144,7 @@ _AND_SPECS = [
     (39,"Methane",1665.0,10,30,2.05,7.9,"665FS10"),
 ]
 
-ANDOVER_PRODUCTS: list[dict] = []
+ANDOVER_PRODUCTS = []
 for _diam_str, _radius_um in [("12.5", 6250.0), ("25", 12500.0), ("50", 25000.0)]:
     for _no, _line, _cwl, _fwhm, _minT, _n, _thick, _pfx in _AND_SPECS:
         _mat = f"Composite n_eff={_n:.2f}"
@@ -172,7 +172,7 @@ _NP25 = [(400,3.5,25,3.5),(450,3.5,25,3.5),(500,3.5,25,3.5),(550,3.5,25,3.5),
 _NP70 = [(400,10,70,30),(450,10,70,30),(500,10,70,30),(550,10,70,30),
          (600,10,70,30),(650,10,70,30),(700,10,70,30),(750,10,70,30)]
 
-NEWPORT_PRODUCTS: list[dict] = []
+NEWPORT_PRODUCTS = []
 for _ser, _specs in [("10BPF10", _NP10), ("10BPF25", _NP25), ("10BPF70", _NP70)]:
     for _cwl, _ctol, _fwhm, _ftol in _specs:
         NEWPORT_PRODUCTS.append(dict(
@@ -185,7 +185,7 @@ for _ser, _specs in [("10BPF10", _NP10), ("10BPF25", _NP25), ("10BPF70", _NP70)]
             url=f"https://www.newport.com/p/{_ser}-{_cwl}",
         ))
 
-ALL_BPF_PRODUCTS: list[dict] = ALLUXA_PRODUCTS + ANDOVER_PRODUCTS + NEWPORT_PRODUCTS
+ALL_BPF_PRODUCTS = ALLUXA_PRODUCTS + ANDOVER_PRODUCTS + NEWPORT_PRODUCTS
 
 # --- Derived discrete slider value sets ---
 def _su(it):
@@ -208,7 +208,7 @@ TIA_GAIN_KOHM          = [1.0, 5.0, 10.0, 50.0, 100.0, 500.0, 1000.0]
 # =============================================================================
 #  Selected laser products (key products from Laser.md)
 # =============================================================================
-LASER_PRODUCTS: list[dict] = [
+LASER_PRODUCTS = [
     # Thorlabs
     {"manufacturer":"Thorlabs","model":"HeNe RP008","wavelength_nm":633,"power_mw":0.8,
      "type":"HeNe","fiber":"Free-space","linewidth_pm":1.0,
@@ -286,7 +286,7 @@ LASER_PRODUCTS: list[dict] = [
 # =============================================================================
 #  Viewing Screen / Diffuser Products  (from Screen.md)
 # =============================================================================
-SCREEN_PRODUCTS: list[dict] = [
+SCREEN_PRODUCTS = [
     # Thorlabs
     {"manufacturer":"Thorlabs","model":"DG10-220","type":"Ground glass diffuser",
      "size":"Ø25.4 mm","material":"N-BK7","thickness_mm":2.0,"grit":"220 grit",
@@ -371,7 +371,7 @@ SCREEN_PRODUCTS: list[dict] = [
 # =============================================================================
 #  Custom fabrication companies (shown when Custom mode is active)
 # =============================================================================
-CUSTOM_FPI_COMPANIES: dict[str, dict] = {
+CUSTOM_FPI_COMPANIES = {
     "LightMachinery": {
         "url": "https://lightmachinery.com/",
         "summary": (
@@ -456,4 +456,4 @@ def material_cavities_mm(material: str, radius_mm: float | None = None) -> list[
 
 
 # All materials from TEMP_MATERIALS (used in custom mode)
-ALL_TEMP_MATERIAL_KEYS: list[str] = sorted(TEMP_MATERIALS.keys())
+ALL_TEMP_MATERIAL_KEYS = sorted(TEMP_MATERIALS.keys())
