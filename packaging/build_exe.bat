@@ -25,6 +25,7 @@ python -m PyInstaller --noconfirm --clean ^
   --add-data "core;core" ^
   --add-data "views;views" ^
   --add-data "assets;assets" ^
+  --add-data "ml;ml" ^
   --add-data ".streamlit;.streamlit" ^
   packaging\launcher.py
 
