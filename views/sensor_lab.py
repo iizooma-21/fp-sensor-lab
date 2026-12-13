@@ -17,15 +17,17 @@ from core.analysis import (analyze_calibration, display_frame,
                              equation_latex, fmt, inverse_equation_latex)
 from core.base import T_REF
 from core.databases import (
-    ALL_BPF_MATERIALS, ALL_TEMP_MATERIAL_KEYS,
+    ALL_BPF_MATERIALS,
     CUSTOM_MATERIAL_KEY, CUSTOM_FPI_COMPANIES,
     FRINGE_VISIBILITY_VALS, LASER_WAVELENGTHS_NM,
-    LASER_LINEWIDTH_PM, RECEIVED_POWER_UW, TIA_GAIN_KOHM,
-    TEMP_MATERIALS,
+    LASER_LINEWIDTH_PM, LENS_EFLS_MM, RECEIVED_POWER_UW, TIA_GAIN_KOHM,
+    TEMP_MATERIALS, NEWPORT_BPF_MATERIAL,
+    material_label, material_optics,
     material_radii_mm, material_cavities_mm,
     matching_bpf_products, matching_laser_products,
-    matching_screen_products,
+    matching_lens_products,
 )
+from core import visualization
 from core.experiment import ExperimentSettings, add_design_columns, run_experiment
 from core.sweeps import (design_row, elasticities, numeric_params,
                           param_values, sample_designs, sweep_2d, sweep_parameter)
@@ -60,7 +62,10 @@ ss.setdefault("baseline",     None)
 ss.setdefault("custom_mode",  False)
 ss.setdefault("synth_p",      None)
 ss.setdefault("synth_xlo",    20.0)
-ss.setdefault("synth_xhi",    120.0)
+ss.setdefault("synth_xhi",    30.0)
+ss.setdefault("synth_vis",    None)
+ss.setdefault("synth_error",  None)
+ss.setdefault("last_material", ALL_BPF_MATERIALS[0])
 ss.setdefault("synth_T_cal",  25.0)
 
 # ---------------------------------------------------------------------------
@@ -104,55 +109,64 @@ with col_bpf:
         "Custom parameters",
         value=ss.custom_mode,
         key="custom_mode_cb",
-        help="Enable to override material properties and enter any radius / cavity length.",
+        help="Enter your own material values (n, \u03b1, dn/dT, R) and any radius / cavity length.",
     )
     ss.custom_mode = custom_mode
+    _lam_now = float(ss.get("sl_lam", 633))
 
-    # --- Material dropdown ---
-    if custom_mode:
-        # Custom mode: show ALL materials (including BK7, Silicon, etc.)
-        mat_choices = ALL_TEMP_MATERIAL_KEYS
-    else:
-        # Standard mode: only materials with catalogue products
-        mat_choices = ALL_BPF_MATERIALS
-
-    _prev_mat = ss.get("sel_material", mat_choices[0])
-    _mat_def  = _prev_mat if _prev_mat in mat_choices else mat_choices[0]
-    material  = st.selectbox(
-        "Diaphragm / cavity material",
-        options=mat_choices,
-        index=mat_choices.index(_mat_def),
-        key="sel_material",
-        help="Material determines thermal expansion \u03b1 and thermo-optic dn/dT.",
-    )
-    # Note: Streamlit writes widget key to ss automatically; we just read it back
-    mat_props = TEMP_MATERIALS.get(material, {})
     if not custom_mode:
-        st.caption(mat_props.get("note", ""))
-
-    # --- Material property overrides (custom mode only) ---
-    if custom_mode:
-        st.caption(f"Pre-filled from **{material}** — edit any value below.")
+        # --- Material dropdown: the four specified cavity materials ---
+        mat_choices = ALL_BPF_MATERIALS
+        _prev_mat = ss.get("sel_material", ss.last_material)
+        _mat_def  = _prev_mat if _prev_mat in mat_choices else mat_choices[0]
+        material  = st.selectbox(
+            "Cavity material",
+            options=mat_choices,
+            index=mat_choices.index(_mat_def),
+            format_func=material_label,
+            key="sel_material",
+            help="Sets n(\u03bb), thermo-optic dn/dT, thermal expansion \u03b1 and face reflectivity R.",
+        )
+        ss.last_material = material
+        _opt = material_optics(material, _lam_now)
+        st.caption(
+            f"At {_lam_now:g} nm: n = {_opt['n']:.5f}, dn/dT = {_opt['dn_dT']:.3e} /\u00b0C, "
+            f"\u03b1 = {_opt['alpha']:.3g} /\u00b0C, R = {_opt['R']:.4f}. "
+            + TEMP_MATERIALS[material]["note"]
+        )
+        custom_n = custom_alpha = custom_dndT = custom_R = None
+    else:
+        # --- Custom mode: no material dropdown; the user types the material values ---
+        material = CUSTOM_MATERIAL_KEY
+        _pre = material_optics(ss.last_material, _lam_now)
+        st.caption(f"Pre-filled from **{material_label(ss.last_material)}** at {_lam_now:g} nm \u2014 "
+                   "edit any value below.")
         custom_n = st.number_input(
-            "Refractive index n",
-            value=float(mat_props.get("n", 1.5)),
+            "Refractive index n (at the laser wavelength)",
+            value=round(float(_pre["n"]), 5),
             min_value=1.0, max_value=5.0, step=0.001,
-            format="%.4f", key="inp_custom_n",
+            format="%.5f", key="inp_custom_n",
         )
         custom_alpha = st.number_input(
-            "Thermal expansion \u03b1 [\u00d710\u207b\u2076 /K]",
-            value=float(mat_props.get("alpha", 1e-6)) * 1e6,
-            min_value=0.0, max_value=200.0, step=0.01,
+            "Thermal expansion \u03b1 [\u00d710\u207b\u2076 /\u00b0C]",
+            value=float(_pre["alpha"]) * 1e6,
+            min_value=-50.0, max_value=200.0, step=0.01,
             format="%.3f", key="inp_custom_alpha",
         )
         custom_dndT = st.number_input(
-            "Thermo-optic dn/dT [\u00d710\u207b\u2075 /K]",
-            value=float(mat_props.get("dn_dT", 1e-5)) * 1e5,
-            min_value=0.0, max_value=200.0, step=0.001,
+            "Thermo-optic dn/dT [\u00d710\u207b\u2075 /\u00b0C]",
+            value=round(float(_pre["dn_dT"]) * 1e5, 4),
+            min_value=-50.0, max_value=200.0, step=0.01,
             format="%.4f", key="inp_custom_dndT",
         )
-    else:
-        custom_n = custom_alpha = custom_dndT = None
+        custom_R = st.number_input(
+            "Face reflectivity R",
+            value=round(float(_pre["R"]), 4),
+            min_value=0.001, max_value=0.999, step=0.01,
+            format="%.4f", key="inp_custom_R",
+            help="Reflectance of each cavity face, 0 < R < 1. Uncoated glass \u2248 0.035 "
+                 "(Fresnel: ((n\u22121)/(n+1))\u00b2); dielectric mirror stacks 0.8\u20130.99.",
+        )
 
     # --- Radius ---
     if custom_mode:
@@ -196,6 +210,16 @@ with col_bpf:
             key=f"sl_cavity_{material}_{radius_mm}",
             help="Optical cavity length — discrete values from product catalogue for this material and radius.",
         )
+
+    # --- Viewing lens (used by the Visualization tab and the lens list) ---
+    focal_mm = _dslider(
+        "Viewing lens focal length f [mm]",
+        options=LENS_EFLS_MM, default=500.0,
+        fmt_fn=lambda v: f"{v:g} mm",
+        key="sl_focal",
+        help="Plano-convex lens that images the ring pattern (focal lengths available in the lens database). "
+             "Ring radius on the screen \u2248 f\u00b7tan\u03b8.",
+    )
 
     st.markdown("</div>", unsafe_allow_html=True)
 
@@ -252,7 +276,7 @@ with col_meas:
 
     xlo = st.number_input("Temperature min [\u00b0C]", value=20.0, step=1.0,
                            key="inp_xlo", format="%g")
-    xhi = st.number_input("Temperature max [\u00b0C]", value=120.0, step=1.0,
+    xhi = st.number_input("Temperature max [\u00b0C]", value=30.0, step=1.0,
                            key="inp_xhi", format="%g")
     if xhi <= xlo:
         st.error("Maximum must be larger than minimum.")
@@ -277,12 +301,14 @@ p_current["h_um"]     = float(cavity_mm) * 1000.0
 p_current["l0_um"]    = float(cavity_mm) * 1000.0
 p_current["lam_nm"]   = float(lam_nm)
 p_current["v0"]       = float(fringe_v)
+p_current["lw_pm"]    = float(linewidth_pm)
 p_current["prx_uw"]   = float(prx_uw)
 p_current["tia_kohm"] = float(tia_kohm)
 if custom_mode:
     p_current["custom_n"]     = float(custom_n)
     p_current["custom_alpha"] = float(custom_alpha)
     p_current["custom_dndT"]  = float(custom_dndT)
+    p_current["custom_R"]     = float(custom_R)
 p_current = model.complete(p_current)
 
 # ---------------------------------------------------------------------------
@@ -291,16 +317,60 @@ p_current = model.complete(p_current)
 st.write("")
 _, synth_col, _ = st.columns([2, 1.4, 2])
 with synth_col:
-    if st.button("\u25b6  Synthesize", type="primary", use_container_width=True,
-                  key="btn_synthesize"):
+    _clicked = st.button("\u25b6  Synthesize", type="primary", use_container_width=True,
+                         key="btn_synthesize")
+
+if _clicked:
+    # --- Checks before synthesis: reference inside the range, non-zero dn/dT, range within 1 FSR ---
+    _errs = []
+    if not (xlo <= T_cal <= xhi):
+        _errs.append(f"The reference temperature ({T_cal:g} \u00b0C) must lie between the minimum and "
+                     f"maximum temperature ({xlo:g}\u2013{xhi:g} \u00b0C).")
+    _m = model._mat(p_current)
+    if _m["dn_dT"] == 0:
+        _errs.append("dn/dT must not be zero: the temperature is read from the index change \u0394T = \u0394n/(dn/dT).")
+    if not _errs:
+        _chk = model.fsr_check(p_current, xlo, xhi)
+        if not _chk["ok"]:
+            _fix = (f"Narrow the temperature span to under {_chk['unamb_C']:.3g} \u00b0C, or use a cavity no longer "
+                    f"than {_chk['lmax_mm']:.3g} mm")
+            _fix += (" (switch on **Custom parameters** to enter any cavity length; the catalogue products of this "
+                     "material are all longer)." if not custom_mode else ".")
+            _errs.append(
+                f"The temperature range is not within one free spectral range. Over {xlo:g}\u2013{xhi:g} \u00b0C the "
+                f"resonance moves {_chk['dl_pm']:.4g} pm, but the FSR is only {_chk['fsr_pm']:.4g} pm "
+                f"({_chk['fringes']:.2f} fringe spacings), so two temperatures would give the same reading. "
+                f"The unambiguous range of this design is {_chk['unamb_C']:.3g} \u00b0C. " + _fix
+            )
+    if _errs:
+        ss.synth_error = _errs
+    else:
+        ss.synth_error   = None
         ss.synthesized   = True
         ss.synth_p       = dict(p_current)
         ss.synth_xlo     = xlo
         ss.synth_xhi     = xhi
         ss.synth_T_cal   = T_cal
         ss.synth_custom  = custom_mode
-        ss.synth_mat_lbl = material   # label for display
+        ss.synth_mat_lbl = material_label(material)
         ss.baseline      = None
+        # values handed to the Visualization tab
+        ss.synth_vis = visualization.sensor_values(
+            p_current, model._mat(p_current), radius_mm, cavity_mm, focal_mm,
+            lam_nm, fringe_v, prx_uw, linewidth_pm, tia_kohm, xlo, xhi, T_cal,
+        )
+        ss.vis_nonce = ss.get("vis_nonce", 0) + 1
+
+if ss.synth_error:
+    for _e in ss.synth_error:
+        st.error(_e)
+elif _clicked and ss.synthesized:
+    _c = model.fsr_check(ss.synth_p, ss.synth_xlo, ss.synth_xhi)
+    st.success(
+        f"Synthesized. The temperature range is within one FSR: \u0394\u03bb = {_c['dl_pm']:.4g} pm over the "
+        f"range vs. FSR = {_c['fsr_pm']:.4g} pm ({_c['fringes']:.2f} of a fringe). The values are loaded in "
+        "the **\U0001f308 Visualization** tab."
+    )
 
 if not ss.synthesized:
     st.info(
@@ -374,7 +444,28 @@ if model.constraint:
     _K.append(branding.kpi(model.constraint.name, fmt(theory["constraint_metric"]),
                              model.constraint.unit, "structural resonance", d, up))
 
+_fc = model.fsr_check(p, xlo, xhi)
+_K.append(branding.kpi("Free spectral range", fmt(_fc["fsr_pm"]), "pm",
+                         f"range uses {_fc['fringes']:.2f} FSR", "", None))
+_K.append(branding.kpi("Unambiguous range", fmt(_fc["unamb_C"]), "\u00b0C", "FSR / S", "", None))
+
 st.markdown(branding.kpi_grid(_K), unsafe_allow_html=True)
+
+with st.expander("Synthesized optical characteristics", expanded=False):
+    _drv = model.derived(p, xlo, xhi)
+    st.markdown(
+        help_ui.meaning_table([
+            {"Quantity": k,
+             "Value": (v if isinstance(v, str) else fmt(v)),
+             "Unit": u, "Note": note}
+            for k, (v, u, note) in _drv.items()
+        ]),
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        "Same equations as the Visualization tab. Material values: \u201cFPI Sensor Lab: Cavity Material "
+        "Specifications\u201d (custom mode uses the values you typed)."
+    )
 
 bcol1, bcol2, bcol3 = st.columns([1.2, 1.2, 4])
 if bcol1.button("Set as baseline", help="Later KPIs show the \u0394 relative to this design",
@@ -392,9 +483,10 @@ st.write("")
 # ===========================================================================
 # TABS
 # ===========================================================================
-tab_cal, tab_par, tab_mkt = st.tabs([
+tab_cal, tab_par, tab_vis, tab_mkt = st.tabs([
     "\U0001f4ca Calibration & Statistics",
     "\U0001f9ea Parameter Study",
+    "\U0001f308 Visualization",
     "\U0001f3ea Market Validation",
 ])
 
@@ -688,6 +780,18 @@ with tab_par:
 # ---------------------------------------------------------------------------
 # TAB 3 · Market Validation
 # ---------------------------------------------------------------------------
+with tab_vis:
+    st.caption(
+        "Fringe-pattern simulator. It opens with the values of the last **Synthesize** (checked to lie within "
+        "one FSR); every field can still be changed here, so the tab also works as an independent tool. "
+        "Press **Synthesize sensor** inside the tool after editing."
+    )
+    visualization.render(ss.synth_vis)
+
+
+# ---------------------------------------------------------------------------
+# TAB 4 · Market Validation
+# ---------------------------------------------------------------------------
 with tab_mkt:
     st.markdown(
         "Products from the unified database that match your selected parameters. "
@@ -783,32 +887,50 @@ with tab_mkt:
                     st.markdown(f"**Linewidth:** {prod.get('linewidth_pm','—')}\u202fpm")
                     st.markdown(f"**Product page:** [{prod['url']}]({prod['url']})")
 
-    # ---- Viewing Screens ----
+    # ---- Viewing lenses ----
     st.markdown("---")
-    st.markdown("### \U0001f4fa Matching Viewing Screens / Diffusers")
-    matched_screens = matching_screen_products(float(lam_nm))
-    if not matched_screens:
-        st.warning(f"No screen products found that cover {lam_nm}\u202fnm.")
+    st.markdown("### \U0001f50d Matching Viewing Lenses (plano-convex, f = 100\u2013500 mm)")
+    st.caption(
+        f"Lenses whose anti-reflection coating band (or design wavelength) covers the {lam_nm}\u202fnm laser. "
+        "Source: Thorlabs, Edmund Optics, Newport and OptoSigma catalogues (prices as listed in Dec 2026, "
+        "without tax or shipping)."
+    )
+    _efl_opts = ["All focal lengths"] + [f"{v:g} mm" for v in LENS_EFLS_MM]
+    _efl_def  = f"{float(focal_mm):g} mm"
+    l1, l2, l3 = st.columns([1.2, 1.6, 1.2])
+    _efl_sel = l1.selectbox("Focal length", _efl_opts,
+                            index=_efl_opts.index(_efl_def) if _efl_def in _efl_opts else 0,
+                            key="lens_efl",
+                            help="Defaults to the viewing-lens focal length chosen above (\u00b12 %).")
+    _all_l = matching_lens_products(float(lam_nm))
+    _vendors = sorted({q["vendor"] for q in _all_l})
+    _vend_sel = l2.multiselect("Vendor", _vendors, default=_vendors, key="lens_vendor")
+    _min_d = l3.checkbox(
+        f"Diameter \u2265 aperture ({2 * float(radius_mm):g} mm)", value=False, key="lens_dmin",
+        help="Keep only lenses at least as wide as the FPI aperture, so the lens does not clip the beam.")
+    _efl_val = None if _efl_sel == _efl_opts[0] else float(_efl_sel.split()[0])
+    matched_lenses = [
+        q for q in matching_lens_products(float(lam_nm), _efl_val)
+        if q["vendor"] in _vend_sel
+        and (not _min_d or (q["diameter_mm"] or 0) >= 2 * float(radius_mm))
+    ]
+    if not matched_lenses:
+        st.warning(f"No lenses in the database match {lam_nm}\u202fnm with these filters.")
     else:
-        st.caption(f"Showing {len(matched_screens)} product(s) whose wavelength range covers {lam_nm}\u202fnm.")
-        for prod in matched_screens:
-            with st.expander(
-                f"\U0001f4fa {prod['manufacturer']} {prod['model']}  |  "
-                f"{prod['size']}  |  {prod.get('grit','—')}",
-                expanded=False,
-            ):
-                col_a, col_b = st.columns(2)
-                with col_a:
-                    st.markdown(f"**Manufacturer:** {prod['manufacturer']}")
-                    st.markdown(f"**Model:** `{prod['model']}`")
-                    st.markdown(f"**Type:** {prod['type']}")
-                    st.markdown(f"**Size:** {prod['size']}")
-                    st.markdown(f"**Material:** {prod['material']}")
-                with col_b:
-                    st.markdown(f"**Thickness:** {prod['thickness_mm']}\u202fmm")
-                    st.markdown(f"**Grit / surface:** {prod.get('grit','—')}")
-                    wl = prod['wavelength_range_nm']
-                    st.markdown(f"**Wavelength range:** {wl[0]}\u2013{wl[1]}\u202fnm")
-                    st.markdown(f"**Transmission:** {prod['transmission']}")
-                    st.markdown(f"**Note:** _{prod.get('note','')}_")
-                    st.markdown(f"**URL:** [{prod['url']}]({prod['url']})")
+        st.caption(f"Showing {len(matched_lenses)} of {len(_all_l)} lens(es) that cover {lam_nm}\u202fnm.")
+        _ldf = pd.DataFrame([{
+            "Vendor": q["vendor"], "Part #": q["part"],
+            "EFL (mm)": q["efl_mm"], "Diameter (mm)": q["diameter_mm"],
+            "Coating band": q["coating"], "Material": q["material"],
+            "Price": q["price"], "Currency": q["currency"],
+            "Availability": q["availability"], "Product page": q["url"],
+        } for q in matched_lenses]).sort_values(["EFL (mm)", "Diameter (mm)", "Price"])
+        st.dataframe(
+            _ldf, hide_index=True, use_container_width=True,
+            column_config={
+                "Product page": st.column_config.LinkColumn("Product page", display_text="Open"),
+                "Price": st.column_config.NumberColumn("Price", format="%.2f"),
+            },
+        )
+        st.download_button("Download matching lenses (CSV)", _ldf.to_csv(index=False),
+                           f"lenses_{lam_nm}nm.csv", "text/csv")

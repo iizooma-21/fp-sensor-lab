@@ -1,51 +1,59 @@
-"""Extrinsic Fabry-Perot interferometer (EFPI) — temperature sensing model.
+"""Fabry-Perot interferometer (FPI) temperature sensor model.
+
+Material values follow "FPI Sensor Lab: Cavity Material Specifications" and the
+same equations as the Visualization tab (FPI-Sensor-Lab simulator), so the two
+parts of the app give identical numbers.
 
 Output quantity
 ---------------
-The sensor tracks the SHIFT of the FPI resonance wavelength with temperature:
+Resonance-wavelength shift with temperature (from m*lambda = 2 n L):
 
-    Δλ = λ₀ · (α_L + dn/dT / n) · ΔT          [nm]
-       = λ₀ · (α_L + dn/dT / n) · ΔT · 1000   [pm]
-
-where
-  λ₀    = probe / resonance wavelength  [nm]
-  α_L   = linear thermal expansion coefficient of the cavity material  [1/K]
-  dn/dT = thermo-optic coefficient  [1/K]
-  n     = refractive index at λ₀
-  ΔT    = T − T_ref  [°C = K]
+    dlambda = lambda * [(n + dn)(1 + alpha*dT)/n - 1]  ~=  lambda * (dn/dT / n + alpha) * dT
 
 Sensitivity
 -----------
-  S = dΔλ/dT = λ₀ · (α_L + dn/dT / n)   [nm/°C]
-             = λ₀ · (α_L + dn/dT / n) · 1000   [pm/°C]
+  S = lambda * (dn/dT / n + alpha)            [nm/degC]   (x1000 for pm/degC)
+
+Fringes (Airy function), as in the simulator
+--------------------------------------------
+  I_Airy = 1 / (1 + F sin^2(delta/2)),  F = 4R/(1-R)^2,  delta = 4 pi n L cos(theta) / lambda
+  contrast scaled by V0 * gamma,  gamma = exp[-(pi * 2nL * dlambda_laser / lambda^2)^2 / (4 ln 2)]
+  displayed I = (Ib + V0*gamma*(I_Airy - Ib)) / Imax,  Ib = 1/sqrt(1+F)
+
+Free spectral range and unambiguous range
+-----------------------------------------
+  FSR = lambda^2 / (2 n L);   unambiguous temperature range = FSR / |S|
 
 Noise floor (detector-limited wavelength resolution)
------------------------------------------------------
-The minimum detectable wavelength shift is obtained by converting the
-detector voltage noise σ_V to equivalent wavelength noise:
-
-  σ_V  [V] = i_n · √BW · R_f       (shot + Johnson + RIN in quadrature)
-
-  σ_λ  [pm] = σ_V · λ² / (K · V_eff · 4π n L₀) · 1e12
-             where K = 0.9 · P_rx · R_f   [V]  (mean detector voltage)
+----------------------------------------------------
+  photodiode responsivity  r = 0.8 * lambda[nm] / 1239.84  A/W   (80 % QE)
+  i_dc = r * P_rx * I(delta_q)  at the steepest point delta_q of the fringe
+  sigma_V = sqrt(2 q i_dc + 4 kB T / R_f + (i_dc * RIN)^2) * sqrt(BW) * R_f
+  dV/dlambda = r * P_rx * R_f * max|dI/ddelta| * 4 pi n L / lambda^2
+  sigma_lambda = sigma_V / (dV/dlambda)
 
 Diaphragm resonance (structural stability limit)
 ------------------------------------------------
-  f₁ = (10.21 / 2π r²) · √(D / (ρ h)),    D = E h³ / [12(1−ν²)]
+  f1 = (10.21 / 2 pi r^2) * sqrt(D / (rho h)),   D = E h^3 / [12 (1 - nu^2)]
 """
 from __future__ import annotations
 
 import numpy as np
 
 from .base import Constraint, KB, Param, Q_E, SensorModel, T_REF, kelvin
-from .databases import TEMP_MATERIALS, CUSTOM_MATERIAL_KEY, ALL_TEMP_MATERIAL_KEYS
+from .databases import (TEMP_MATERIALS, CUSTOM_MATERIAL_KEY, material_optics,
+                        sensitivity_range_pm)
 
 _MKEYS = list(TEMP_MATERIALS.keys())
 _ALL_CHOICES = _MKEYS + [CUSTOM_MATERIAL_KEY]
 
+# phase grid used to find the steepest point of the fringe (dense near delta=0,
+# where the slope peaks for high-finesse cavities)
+_DELTA = np.concatenate([np.geomspace(1e-6, np.pi, 6000)])
+
 
 class FabryPerotTemperature(SensorModel):
-    """EFPI temperature sensor: resonance-wavelength-shift model (Δλ/ΔT)."""
+    """FPI temperature sensor: resonance-wavelength-shift model (dlambda/dT)."""
 
     key        = "efpi_temperature"
     title      = "Fabry-Pérot Interferometer — Temperature Sensor"
@@ -53,69 +61,75 @@ class FabryPerotTemperature(SensorModel):
     subfamily  = "Fabry-Perot interferometer"
     short      = "FPI cavity; temperature shifts the resonance wavelength via thermal expansion and thermo-optic effect"
 
-    x_name, x_symbol, x_unit = "Temperature",       "T",        "\u00b0C"
-    x_default, x_limits      = (20.0, 120.0),        (-50.0, 300.0)
+    x_name, x_symbol, x_unit = "Temperature",       "T",        "°C"
+    x_default, x_limits      = (20.0, 30.0),         (-50.0, 300.0)
     y_name, y_symbol, y_unit = "Wavelength shift",   "d_lambda", "pm"
-    s_unit, s_scale           = "pm/\u00b0C",         1.0
-    constraint                = Constraint("Diaphragm resonance f\u2081", "kHz", ">=", 1.0)
+    s_unit, s_scale           = "pm/°C",         1.0
+    constraint                = Constraint("Diaphragm resonance f₁", "kHz", ">=", 1.0)
 
     problem = (
         "Non-contact temperature measurement in harsh or remote environments — engines, chemical reactors, "
         "biomedical probes — where electronic sensors fail. The FPI resonance wavelength shifts linearly "
-        "with temperature; reading out Δλ with a spectrometer or tunable-laser interrogator gives an "
-        "absolute temperature measurement immune to intensity fluctuations."
+        "with temperature; reading out Δλ gives an absolute temperature measurement within one "
+        "free spectral range."
     )
     levers = (
-        "Choose high-dn/dT material (silicon: dn/dT \u2248 1.86\u00d710\u207b\u2074 K\u207b\u00b9), "
-        "longer cavity L\u2080 (reduces wavelength noise floor), shorter wavelength."
+        "Sensitivity S = λ(dn/dT / n + α) depends only on the material and the wavelength: "
+        "the composites (15 pm/°C) are the most sensitive, and a longer wavelength raises S. "
+        "A shorter cavity widens the unambiguous range (FSR/S); a higher face reflectivity sharpens the fringes."
     )
     theory = (
-        "\u0394\u03bb = \u03bb\u2080\u00b7(\u03b1_L + dn/dT / n)\u00b7\u0394T;  "
-        "S [pm/\u00b0C] = \u03bb\u2080\u00b7(\u03b1_L + dn/dT / n)\u00b71000;  "
-        "f\u2081 = (10.21/2\u03c0 r\u00b2)\u221a(D/\u03c1h)"
+        "Δλ = λ(dn/dT / n + α)ΔT;  FSR = λ²/(2nL);  "
+        "I = 1/(1 + F sin²(δ/2)), F = 4R/(1−R)²;  "
+        "f₁ = (10.21/2π r²)√(D/ρh)"
     )
 
-    W0_MF = 5.2   # single-mode fibre mode-field radius [µm]
+    QE = 0.8   # photodiode quantum efficiency (as in the simulator)
 
     def __init__(self):
         self.params = [
             # --- Design ---
-            Param("material", "Diaphragm / cavity material", "", _MKEYS[0],
+            Param("material", "Cavity material", "", _MKEYS[0],
                   choices=_ALL_CHOICES,
-                  help="Determines thermal expansion \u03b1 and thermo-optic dn/dT."),
-            Param("r_um",  "Diaphragm radius r",         "\u00b5m", 12500.0, 100.0, 50000.0, log=True,
-                  help="Structural radius; determines mechanical resonance frequency."),
-            Param("h_um",  "Diaphragm thickness h",      "\u00b5m",  3300.0, 100.0, 20000.0, log=True,
-                  help="Structural thickness for resonance calculation."),
-            Param("l0_um", "Cavity length L\u2080",      "\u00b5m",  3300.0,  10.0, 20000.0, log=True,
-                  help="Optical path length; longer cavity \u2192 smaller wavelength noise floor."),
+                  help="Sets n(λ), dn/dT, thermal expansion α and face reflectivity R."),
+            Param("r_um",  "Diaphragm radius r",         "µm", 12500.0, 100.0, 50000.0, log=True,
+                  help="Aperture radius; sets the field of view and the mechanical resonance."),
+            Param("h_um",  "Diaphragm thickness h",      "µm",  3300.0, 100.0, 20000.0, log=True,
+                  help="Structural thickness for the resonance calculation."),
+            Param("l0_um", "Cavity length L₀",      "µm",  3300.0,  10.0, 20000.0, log=True,
+                  help="Longer cavity → smaller wavelength noise floor but smaller FSR."),
             # --- Readout ---
-            Param("lam_nm",   "Laser wavelength \u03bb",         "nm",    633.0,  310.0, 1700.0, group="Readout",
-                  help="Shorter wavelength \u2192 larger S for a given material."),
-            Param("v0",       "Intrinsic fringe visibility V\u2080", "-",   0.80,   0.10,   1.00, group="Readout",
-                  help="Set by FPI reflectivities and optical alignment."),
-            Param("bias_deg", "Bias offset from quadrature",    "deg",    0.0,  -80.0,   80.0, group="Readout",
-                  help="Operating point on the fringe (0\u00b0 = quadrature, maximum slope)."),
-            Param("prx_uw",   "Received optical power",         "\u00b5W", 50.0,   1.0, 1000.0, log=True, group="Readout"),
-            Param("tia_kohm", "Transimpedance gain",            "k\u03a9", 10.0,   1.0, 1000.0, log=True, group="Readout"),
+            Param("lam_nm",   "Laser wavelength λ",         "nm",    633.0,  310.0, 1700.0, group="Readout",
+                  help="Sensitivity scales with λ."),
+            Param("v0",       "Intrinsic fringe visibility V₀", "-",   0.80,   0.10,   1.00, group="Readout",
+                  help="Optical alignment / mode-matching factor applied to the Airy fringe contrast."),
+            Param("lw_pm",    "Laser linewidth Δλ",    "pm",     1.0,  0.001, 1000.0, log=True, group="Readout",
+                  help="Finite linewidth reduces the fringe contrast by γ."),
+            Param("prx_uw",   "Received optical power",         "µW", 50.0,   1.0, 1000.0, log=True, group="Readout",
+                  help="Power at a bright fringe."),
+            Param("tia_kohm", "Transimpedance gain",            "kΩ", 10.0,   1.0, 1000.0, log=True, group="Readout"),
             Param("rin_db",   "Laser RIN",                      "dB/Hz", -135.0,-160.0, -110.0, group="Readout"),
             Param("bw_hz",    "Measurement bandwidth",          "Hz",    100.0,   1.0,  1e5,   log=True, group="Readout"),
-            # --- Custom material (shown only when CUSTOM_MATERIAL_KEY is selected) ---
+            # --- Custom material (only when CUSTOM_MATERIAL_KEY is selected) ---
             Param("custom_n",    "Custom refractive index n",    "-",     1.5, 1.0, 5.0,
                   group="Non-idealities",
                   show_if=lambda p: p.get("material") == CUSTOM_MATERIAL_KEY,
-                  help="Real part of the refractive index at the operating wavelength."),
-            Param("custom_alpha","Custom thermal expansion \u03b1", "1e-6/K", 1.0, 0.0, 200.0,
+                  help="Refractive index at the laser wavelength."),
+            Param("custom_alpha","Custom thermal expansion α", "1e-6/K", 1.0, -50.0, 200.0,
                   group="Non-idealities",
                   show_if=lambda p: p.get("material") == CUSTOM_MATERIAL_KEY,
-                  help="Linear thermal expansion coefficient [\u00d710\u207b\u2076 K\u207b\u00b9]."),
-            Param("custom_dndT","Custom thermo-optic dn/dT",    "1e-5/K", 1.0, 0.0, 200.0,
+                  help="Linear thermal expansion coefficient [×10⁻⁶ K⁻¹]."),
+            Param("custom_dndT","Custom thermo-optic dn/dT",    "1e-5/K", 1.0, -50.0, 200.0,
                   group="Non-idealities",
                   show_if=lambda p: p.get("material") == CUSTOM_MATERIAL_KEY,
-                  help="Thermo-optic coefficient [\u00d710\u207b\u2075 K\u207b\u00b9]."),
+                  help="Thermo-optic coefficient [×10⁻⁵ K⁻¹]."),
+            Param("custom_R",   "Custom face reflectivity R",   "-",     0.04, 0.001, 0.999,
+                  group="Non-idealities",
+                  show_if=lambda p: p.get("material") == CUSTOM_MATERIAL_KEY,
+                  help="Reflectance of each cavity face (0 < R < 1)."),
         ]
 
-    # ------------------------------------------------------------------ helpers
+    # ------------------------------------------------------------------ material
     def _mat(self, p) -> dict:
         mk = p.get("material", _MKEYS[0])
         if mk == CUSTOM_MATERIAL_KEY:
@@ -123,53 +137,80 @@ class FabryPerotTemperature(SensorModel):
                 n       = float(p.get("custom_n",     1.5)),
                 dn_dT   = float(p.get("custom_dndT",  1.0)) * 1e-5,
                 alpha   = float(p.get("custom_alpha", 1.0)) * 1e-6,
+                R       = float(p.get("custom_R",     0.04)),
                 E=70.0, nu=0.20, rho=2200.0,
             )
-        return TEMP_MATERIALS.get(mk, TEMP_MATERIALS[_MKEYS[0]])
+        if mk not in TEMP_MATERIALS:
+            mk = _MKEYS[0]
+        return material_optics(mk, float(p["lam_nm"]))
 
     def _sensitivity_pm_per_C(self, p) -> float:
-        """Wavelength sensitivity dΔλ/dT  [pm/°C]."""
-        mat = self._mat(p)
-        n, alpha, dndT = mat["n"], mat["alpha"], mat["dn_dT"]
-        return float(p["lam_nm"]) * (alpha + dndT / n) * 1000.0   # nm → pm
+        """Wavelength sensitivity dlambda/dT  [pm/degC]."""
+        m = self._mat(p)
+        return float(p["lam_nm"]) * (m["alpha"] + m["dn_dT"] / m["n"]) * 1000.0
+
+    def fsr_pm(self, p) -> float:
+        n = self._mat(p)["n"]
+        return float(p["lam_nm"]) ** 2 / (2.0 * n * p["l0_um"] * 1e3) * 1000.0
+
+    def unambiguous_range_C(self, p) -> float:
+        S = abs(self._sensitivity_pm_per_C(p))
+        return self.fsr_pm(p) / S if S > 0 else float("inf")
+
+    # ------------------------------------------------------------------ fringes (same as simulator)
+    def fringe(self, p) -> dict:
+        m      = self._mat(p)
+        R      = float(np.clip(m["R"], 1e-9, 0.999999))
+        F      = 4.0 * R / (1.0 - R) ** 2
+        lam_m  = p["lam_nm"] * 1e-9
+        opd    = 2.0 * m["n"] * p["l0_um"] * 1e-6
+        gam    = float(np.exp(-((np.pi * opd * p["lw_pm"] * 1e-12 / lam_m**2) ** 2) / (4.0 * np.log(2.0))))
+        k      = p["v0"] * gam
+        Ib     = 1.0 / np.sqrt(1.0 + F)
+        Imax   = Ib + k * (1.0 - Ib)
+        Imin   = (Ib + k * (1.0 / (1.0 + F) - Ib)) / Imax
+        veff   = (1.0 - Imin) / (1.0 + Imin)
+        # steepest point of the displayed fringe I(delta)
+        s2     = np.sin(_DELTA / 2.0) ** 2
+        Ia     = 1.0 / (1.0 + F * s2)
+        dIa    = -0.5 * F * np.sin(_DELTA) * Ia**2
+        dI     = np.abs(k * dIa / Imax)
+        j      = int(np.argmax(dI))
+        I_q    = float((Ib + k * (Ia[j] - Ib)) / Imax)
+        return dict(R=R, F=F, finesse=np.pi * np.sqrt(R) / (1.0 - R), gamma=gam, k=k,
+                    Ib=Ib, Imax=Imax, Imin=Imin, visibility=veff,
+                    slope_max=float(dI[j]), I_q=I_q)
 
     def visibility(self, p) -> float:
-        """Effective fringe visibility (Gaussian beam divergence correction)."""
-        lam_um = p["lam_nm"] * 1e-3
-        return float(p["v0"] / np.sqrt(1.0 + (lam_um * 2 * p["l0_um"] / (np.pi * self.W0_MF ** 2)) ** 2))
+        """Effective fringe visibility (Airy contrast x V0 x linewidth factor gamma)."""
+        return float(self.fringe(p)["visibility"])
 
-    def _K_volt(self, p) -> float:
-        """Mean detector voltage at the bias point [V] (used for noise floor)."""
-        return 0.9 * p["prx_uw"] * 1e-6 * p["tia_kohm"] * 1e3
+    def responsivity(self, p) -> float:
+        return self.QE * p["lam_nm"] / 1239.84            # A/W
 
     # ------------------------------------------------------------------ SensorModel interface
     def response(self, x, p, T=T_REF):
-        """x = temperature [°C]; returns resonance wavelength shift Δλ [pm]."""
+        """x = temperature [degC]; returns resonance wavelength shift dlambda [pm]."""
         x = np.asarray(x, dtype=float)
-        S = self._sensitivity_pm_per_C(p)   # pm/°C
-        return S * (x - T_REF)
+        return self._sensitivity_pm_per_C(p) * (x - T_REF)
 
     def noise_sigma(self, x, p, T=T_REF):
-        """Noise floor as equivalent wavelength noise  σ_λ  [pm]."""
-        # --- detector current noise density [A/√Hz] ---
-        i_dc    = 0.9 * p["prx_uw"] * 1e-6
+        """Noise floor as equivalent wavelength noise sigma_lambda [pm]."""
+        fr      = self.fringe(p)
         r_f     = p["tia_kohm"] * 1e3
+        i_peak  = self.responsivity(p) * p["prx_uw"] * 1e-6       # bright-fringe photocurrent [A]
+        i_dc    = i_peak * fr["I_q"]                                # at the operating point
         shot    = np.sqrt(2.0 * Q_E * i_dc)
         thermal = np.sqrt(4.0 * KB * kelvin(T) / r_f)
         rin     = i_dc * 10.0 ** (p["rin_db"] / 20.0)
-        i_n     = np.sqrt(shot**2 + thermal**2 + rin**2)   # A/√Hz
+        i_n     = np.sqrt(shot**2 + thermal**2 + rin**2)            # A/sqrt(Hz)
+        sigma_V = i_n * np.sqrt(p["bw_hz"]) * r_f                   # V
 
-        sigma_V = i_n * np.sqrt(p["bw_hz"]) * r_f          # voltage noise [V]
-
-        # --- convert voltage noise → wavelength noise ---
-        # σ_λ [m] = σ_V / (K · V_eff · 4π n L₀ / λ²)
-        K_v     = self._K_volt(p)                           # [V]
-        V_eff   = max(self.visibility(p), 1e-6)
         n       = self._mat(p)["n"]
-        lam_m   = p["lam_nm"] * 1e-9                        # [m]
-        L0_m    = p["l0_um"]  * 1e-6                        # [m]
-        denom   = K_v * V_eff * 4.0 * np.pi * n * L0_m / lam_m**2  # [1/m·V]
-        sigma_lam_pm = sigma_V / max(denom, 1e-30) * 1e12  # [pm]
+        lam_m   = p["lam_nm"] * 1e-9
+        L0_m    = p["l0_um"] * 1e-6
+        dV_dlam = i_peak * r_f * fr["slope_max"] * 4.0 * np.pi * n * L0_m / lam_m**2   # V/m
+        sigma_lam_pm = sigma_V / max(dV_dlam, 1e-30) * 1e12
         return self._bc(x, sigma_lam_pm)
 
     def resonance_hz(self, p) -> float:
@@ -185,57 +226,63 @@ class FabryPerotTemperature(SensorModel):
     def derived(self, p, xlo, xhi):
         mat   = self._mat(p)
         n, alpha, dndT = mat["n"], mat["alpha"], mat["dn_dT"]
-        lam_nm = p["lam_nm"]
-        S_pm   = self._sensitivity_pm_per_C(p)             # pm/°C
-        rng    = abs(xhi - xlo)
-        # FSR in wavelength [pm]
-        L0_nm  = p["l0_um"] * 1e3                          # µm → nm
-        FSR_pm = lam_nm**2 / (2.0 * n * L0_nm) * 1000.0   # nm → pm
-
-        return {
-            "Refractive index n":               (n,                    "",              "material at operating \u03bb"),
-            "Thermal expansion \u03b1":          (alpha * 1e6,          "\u00d710\u207b\u2076 /K",  "linear"),
-            "Thermo-optic dn/dT":               (dndT * 1e5,           "\u00d710\u207b\u2075 /K",  ""),
-            "Wavelength sensitivity S":         (S_pm,                 "pm/\u00b0C",    "\u03bb\u2080(\u03b1 + dn/dT\u00b7n\u207b\u00b9)\u00d71000"),
-            "Full-range \u0394\u03bb":           (S_pm * rng,           "pm",            f"{xlo:.0f}\u2013{xhi:.0f} \u00b0C"),
-            "Free spectral range (FSR)":        (FSR_pm,               "pm",            "\u03bb\u00b2 / (2nL\u2080)"),
-            "Effective fringe visibility V":    (self.visibility(p),   "",              "V\u2080/\u221a(1+(2L\u03bb/\u03c0w\u2080\u00b2)\u00b2)"),
-            "Diaphragm resonance f\u2081":       (self.resonance_hz(p)/1e3, "kHz",      "clamped circular plate"),
+        S_pm  = self._sensitivity_pm_per_C(p)
+        rng   = abs(xhi - xlo)
+        fr    = self.fringe(p)
+        out = {
+            "Refractive index n":               (n,                    "",              "at the laser wavelength"),
+            "Thermal expansion α":          (alpha * 1e6,          "×10⁻⁶ /K",  "0 = included in dn/dT"),
+            "Thermo-optic dn/dT":               (dndT * 1e5,           "×10⁻⁵ /K",  ""),
+            "Face reflectivity R":              (fr["R"],              "",              ""),
+            "Wavelength sensitivity S":         (S_pm,                 "pm/°C",    "λ(dn/dT / n + α)"),
+            "Full-range Δλ":           (S_pm * rng,           "pm",            f"{xlo:g}–{xhi:g} °C"),
+            "Free spectral range (FSR)":        (self.fsr_pm(p),       "pm",            "λ² / (2nL₀)"),
+            "Unambiguous range FSR/|S|":        (self.unambiguous_range_C(p), "°C", ""),
+            "Finesse":                          (fr["finesse"],        "",              "π√R/(1−R)"),
+            "Effective fringe visibility V":    (fr["visibility"],     "",              "Airy contrast × V₀γ"),
+            "Diaphragm resonance f₁":       (self.resonance_hz(p)/1e3, "kHz",      "clamped circular plate"),
         }
+        mk = p.get("material")
+        if mk in TEMP_MATERIALS:
+            lo, hi = sensitivity_range_pm(mk, p["lam_nm"])
+            out["Sensitivity range (input uncertainty)"] = (f"{lo:.3g}–{hi:.3g}", "pm/°C", "")
+        return out
+
+    def fsr_check(self, p, xlo, xhi) -> dict:
+        """Is the full temperature range inside one FSR?"""
+        S    = abs(self._sensitivity_pm_per_C(p))
+        span = abs(xhi - xlo)
+        dl   = S * span
+        fsr  = self.fsr_pm(p)
+        n    = self._mat(p)["n"]
+        # longest cavity that keeps the span inside one FSR:  lambda^2/(2 n S span)
+        lmax_mm = (p["lam_nm"] ** 2 / (2.0 * n * (dl / 1000.0)) * 1e-6) if dl > 0 else float("inf")
+        return dict(ok=dl < fsr, dl_pm=dl, fsr_pm=fsr, fringes=dl / fsr,
+                    unamb_C=self.unambiguous_range_C(p), lmax_mm=lmax_mm)
 
     def warnings(self, p, xlo, xhi):
         out = []
-        mat   = self._mat(p)
-        n, alpha, dndT = mat["n"], mat["alpha"], mat["dn_dT"]
-        lam_nm = p["lam_nm"]
-        S_nm   = lam_nm * (alpha + dndT / n)   # nm/°C
-        delta_lam_nm = abs(S_nm * (xhi - xlo)) # full-range wavelength shift [nm]
-        # FSR in nm
-        L0_nm  = p["l0_um"] * 1e3
-        FSR_nm = lam_nm**2 / (2.0 * n * L0_nm)
-
         if self.visibility(p) < 0.3:
             out.append(
-                "Fringe visibility < 0.3: low contrast reduces wavelength-tracking accuracy. "
-                "Consider a shorter cavity or improved optical alignment."
+                f"Effective fringe visibility is {self.visibility(p):.2f} (< 0.3): low fringe contrast reduces "
+                "tracking accuracy. Uncoated glass faces (R ≈ 3.5 %) give weak fringes; a higher face "
+                "reflectivity, better alignment (V₀) or a narrower laser linewidth increases it."
             )
-        if delta_lam_nm > FSR_nm:
+        chk = self.fsr_check(p, xlo, xhi)
+        if not chk["ok"]:
             out.append(
-                f"Full-range \u0394\u03bb ({delta_lam_nm*1000:.0f}\u202fpm) exceeds one FSR "
-                f"({FSR_nm*1000:.0f}\u202fpm). "
-                "A spectrometer with fringe-order tracking is needed to avoid ambiguity."
+                f"Full-range Δλ ({chk['dl_pm']:.0f} pm) exceeds one FSR "
+                f"({chk['fsr_pm']:.0f} pm): the reading is ambiguous."
             )
         return out
 
     def aux_curves(self, p, xlo, xhi, T=T_REF):
-        """Resonance wavelength vs. temperature (straight line)."""
         S_pm = self._sensitivity_pm_per_C(p)
         T_arr = np.linspace(xlo, xhi, 200)
-        lam_shift = S_pm * (T_arr - T_REF)
         return {
             "title": "Resonance wavelength shift vs. temperature",
-            "xlabel": "Temperature (\u00b0C)",
-            "ylabel": "\u0394\u03bb (pm)",
-            "series": [("Δλ(T)", T_arr, lam_shift)],
+            "xlabel": "Temperature (°C)",
+            "ylabel": "Δλ (pm)",
+            "series": [("Δλ(T)", T_arr, S_pm * (T_arr - T_REF))],
             "vlines": [],
         }

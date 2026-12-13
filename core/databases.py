@@ -5,59 +5,125 @@ Databases compiled from verified sources:
   - Andover Standard BPF Type 2 catalogue (2019)
   - Newport standard bandpass filter catalogue
   - Fixed-wavelength laser market catalogue (Thorlabs, Coherent, CNI, Agiltron, Roithner, FLC)
-  - FPI optical viewing screen catalogue (Thorlabs, Edmund Optics, OptoSigma, Knight Optical)
+  - Plano-convex viewing lens catalogue, EFL 100-500 mm (Thorlabs, Edmund Optics, Newport, OptoSigma)
+  - Cavity material values: "FPI Sensor Lab: Cavity Material Specifications" (Dec 2026)
 """
 from __future__ import annotations
 
 # =============================================================================
-#  Material properties for temperature sensing
-#  Keys: n, dn_dT [1/K], alpha [1/K], E [GPa], nu, rho [kg/m³], note
+#  Cavity materials for temperature sensing
+#  Source: "FPI Sensor Lab: Cavity Material Specifications" (Dec 2026).
+#  Four materials.  n and (for the composites) dn/dT depend on the laser
+#  wavelength, so use material_optics(name, lam_nm) for the optical values.
+#  Static keys: dn_dT / alpha [1/K] (values quoted at 1550 nm), E [GPa],
+#  nu, rho [kg/m^3] (mechanical values only feed the diaphragm-resonance KPI).
 # =============================================================================
+import math as _math
+
+
+def n_fused_silica(lam_nm: float) -> float:
+    """Malitson (1965) Sellmeier equation for fused silica, 20 degC."""
+    l2 = (lam_nm / 1000.0) ** 2
+    return _math.sqrt(1.0
+                      + 0.6961663 * l2 / (l2 - 0.0684043 ** 2)
+                      + 0.4079426 * l2 / (l2 - 0.1162414 ** 2)
+                      + 0.8974794 * l2 / (l2 - 9.896161 ** 2))
+
+
+# SCHOTT gives n = 1.47133 at 589.3 nm and no dispersion formula; Borofloat 33 is
+# ~81 % SiO2, so silica's dispersion curve is used, shifted through SCHOTT's value.
+BOROFLOAT_N_OFFSET = 1.47133 - n_fused_silica(589.3)
+
+
+def n_borofloat33(lam_nm: float) -> float:
+    return n_fused_silica(lam_nm) + BOROFLOAT_N_OFFSET
+
+
+def fresnel_R(n: float) -> float:
+    """Normal-incidence reflectance of one bare face in air."""
+    return ((n - 1.0) / (n + 1.0)) ** 2
+
+
+# Newport standard BPF: centre-wavelength shift 0.01-0.02 nm/degC -> 0.015 used.
+BPF_SHIFT_NM_PER_C = 0.015
+
 TEMP_MATERIALS = {
     "Fused Silica": {
-        "n": 1.457, "dn_dT": 1.1e-5, "alpha": 0.55e-6,
-        "E": 73.0, "nu": 0.17, "rho": 2200.0,
-        "note": "Ultra-low thermal expansion optical glass. UV-transparent; substrate for Alluxa 310 nm filter.",
+        "label": "Fused silica",
+        "n_1550": 1.44402, "dn_dT": 8.3e-6, "alpha": 0.55e-6, "R_1550": 0.0330,
+        "E": 73.0, "nu": 0.17, "rho": 2201.0,
+        "dndT_range": (8.16e-6, 8.53e-6),
+        "note": "n from the Malitson Sellmeier equation (any \u03bb); dn/dT = 8.3\u00d710\u207b\u2076 /\u00b0C "
+                "(measured 8.16\u20138.53\u00d710\u207b\u2076 at 1550 nm, Rego 2023); "
+                "\u03b1 = 0.55\u00d710\u207b\u2076 /\u00b0C (Corning HPFS 7980); R = Fresnel, uncoated faces.",
+        "basis": "Measured literature values",
     },
     "Borofloat 33": {
-        "n": 1.472, "dn_dT": 2.0e-6, "alpha": 3.25e-6,
+        "label": "Borofloat 33",
+        "n_1550": 1.45695, "dn_dT": 3.0e-6, "alpha": 3.25e-6, "R_1550": 0.0346,
         "E": 64.0, "nu": 0.20, "rho": 2230.0,
-        "note": "Schott Borofloat 33 borosilicate glass. Standard substrate for Alluxa visible/NIR BPFs.",
-    },
-    "BK7": {
-        "n": 1.517, "dn_dT": 2.2e-6, "alpha": 7.1e-6,
-        "E": 82.0, "nu": 0.21, "rho": 2510.0,
-        "note": "Standard borosilicate crown glass. Used in OptoSigma ground-glass diffusers.",
-    },
-    "Silicon": {
-        "n": 3.476, "dn_dT": 1.86e-4, "alpha": 2.6e-6,
-        "E": 169.0, "nu": 0.28, "rho": 2330.0,
-        "note": "Monocrystalline silicon. Very high thermo-optic coefficient — highest temperature sensitivity.",
-    },
-    "Silicon Nitride": {
-        "n": 2.00, "dn_dT": 2.4e-5, "alpha": 3.3e-6,
-        "E": 250.0, "nu": 0.23, "rho": 3100.0,
-        "note": "LPCVD Si₃N₄. Low-loss waveguide material, moderately high thermo-optic coefficient.",
+        "dndT_range": (1.0e-6, 5.0e-6),
+        "note": "n: SCHOTT 1.47133 at 589.3 nm with silica-shaped dispersion; dn/dT = 3.0\u00d710\u207b\u2076 /\u00b0C "
+                "is an ESTIMATE (SCHOTT publishes none); \u03b1 = 3.25\u00d710\u207b\u2076 /\u00b0C (SCHOTT, 20\u2013300 \u00b0C); "
+                "R = Fresnel, uncoated faces.",
+        "basis": "SCHOTT datasheet + one estimate",
     },
     "Composite n_eff=1.45": {
-        "n": 1.45, "dn_dT": 5.0e-6, "alpha": 3.0e-6,
+        "label": "Composite n_eff=1.45 (Newport BPF)",
+        "n_1550": 1.45, "dn_dT": 1.40e-5, "alpha": 0.0, "R_1550": 0.90,
         "E": 70.0, "nu": 0.20, "rho": 2200.0,
-        "note": "Andover Type-2 filter stack with effective index n*=1.45 (low-index multilayer composite).",
+        "dndT_range": None,
+        "note": "Thin-film bandpass filter, low-index spacer. Temperature shift 0.015 nm/\u00b0C (middle of Newport's "
+                "0.01\u20130.02 nm/\u00b0C) applied as an effective dn/dT = n_eff\u00b7k/\u03bb that already includes "
+                "expansion (\u03b1 = 0). R = 0.90 assumed for the dielectric mirror stacks.",
+        "basis": "Newport temperature-shift specification",
     },
     "Composite n_eff=2.05": {
-        "n": 2.05, "dn_dT": 8.0e-6, "alpha": 3.5e-6,
+        "label": "Composite n_eff=2.05 (Newport BPF)",
+        "n_1550": 2.05, "dn_dT": 1.98e-5, "alpha": 0.0, "R_1550": 0.90,
         "E": 70.0, "nu": 0.25, "rho": 2500.0,
-        "note": "Andover Type-2 filter stack with effective index n*=2.05 (high-index multilayer composite).",
-    },
-    "Newport Soft Coating": {
-        "n": 1.50, "dn_dT": 3.0e-6, "alpha": 5.0e-6,
-        "E": 70.0, "nu": 0.20, "rho": 2300.0,
-        "note": "Scribed and laminated soft-coating construction (Newport 10BPF series). "
-                "CWL temperature shift 0.01–0.02 nm/°C reported.",
+        "dndT_range": None,
+        "note": "Thin-film bandpass filter, high-index spacer. Temperature shift 0.015 nm/\u00b0C (middle of Newport's "
+                "0.01\u20130.02 nm/\u00b0C) applied as an effective dn/dT = n_eff\u00b7k/\u03bb that already includes "
+                "expansion (\u03b1 = 0). R = 0.90 assumed for the dielectric mirror stacks.",
+        "basis": "Newport temperature-shift specification",
     },
 }
 
-CUSTOM_MATERIAL_KEY = "Custom (enter refractive index)"
+
+def material_optics(material: str, lam_nm: float) -> dict:
+    """Optical values of a built-in cavity material at the laser wavelength.
+
+    Returns n, dn_dT [1/K], alpha [1/K], R and the mechanical E, nu, rho.
+    """
+    m = TEMP_MATERIALS[material]
+    lam_nm = float(lam_nm)
+    if material == "Fused Silica":
+        n = n_fused_silica(lam_nm)
+        dndT, alpha, R = m["dn_dT"], m["alpha"], fresnel_R(n)
+    elif material == "Borofloat 33":
+        n = n_borofloat33(lam_nm)
+        dndT, alpha, R = m["dn_dT"], m["alpha"], fresnel_R(n)
+    else:  # composites: effective dn/dT reproduces k = 0.015 nm/degC at any lambda
+        n = m["n_1550"]
+        dndT, alpha, R = n * BPF_SHIFT_NM_PER_C / lam_nm, 0.0, m["R_1550"]
+    return dict(n=n, dn_dT=dndT, alpha=alpha, R=R, E=m["E"], nu=m["nu"], rho=m["rho"])
+
+
+def sensitivity_range_pm(material: str, lam_nm: float):
+    """Plausible sensitivity band [pm/degC] from the uncertainty of the inputs."""
+    m = TEMP_MATERIALS[material]
+    if m["dndT_range"] is None:                       # Newport 0.01-0.02 nm/degC
+        return (10.0, 20.0)
+    o = material_optics(material, lam_nm)
+    return tuple(lam_nm * 1e3 * (d / o["n"] + o["alpha"]) for d in m["dndT_range"])
+
+
+def material_label(material: str) -> str:
+    return TEMP_MATERIALS.get(material, {}).get("label", material)
+
+
+CUSTOM_MATERIAL_KEY = "Custom"
 
 # =============================================================================
 #  BPF Product Database
@@ -172,13 +238,17 @@ _NP25 = [(400,3.5,25,3.5),(450,3.5,25,3.5),(500,3.5,25,3.5),(550,3.5,25,3.5),
 _NP70 = [(400,10,70,30),(450,10,70,30),(500,10,70,30),(550,10,70,30),
          (600,10,70,30),(650,10,70,30),(700,10,70,30),(750,10,70,30)]
 
+# Newport does not publish n_eff for the 10BPF series, so these filters are offered
+# under both composite materials (the composite model is built on Newport's
+# 0.01-0.02 nm/degC temperature-shift specification).
+NEWPORT_BPF_MATERIAL = "Composite (Newport, n_eff not published)"
 NEWPORT_PRODUCTS = []
 for _ser, _specs in [("10BPF10", _NP10), ("10BPF25", _NP25), ("10BPF70", _NP70)]:
     for _cwl, _ctol, _fwhm, _ftol in _specs:
         NEWPORT_PRODUCTS.append(dict(
             company="Newport", series=_ser, model=f"{_ser}-{_cwl}",
             cwl_nm=_cwl, cwl_tol_nm=_ctol, fwhm_nm=_fwhm, fwhm_tol_nm=_ftol,
-            material="Newport Soft Coating", diameter_mm=25.4, clear_aperture_mm=20.2,
+            material=NEWPORT_BPF_MATERIAL, diameter_mm=25.4, clear_aperture_mm=20.2,
             radius_um=10100.0, cavity_length_um=5000.0,
             op_temp_range="\u221250 to +100 \u00b0C", cwl_temp_shift="0.01\u20130.02 nm/\u00b0C",
             blocking="<0.01% (OD4)", price_usd=None,
@@ -193,7 +263,15 @@ def _su(it):
 
 ALL_RADII_UM        = _su(p["radius_um"]        for p in ALL_BPF_PRODUCTS)
 ALL_CAVITY_UM       = _su(p["cavity_length_um"] for p in ALL_BPF_PRODUCTS)
-ALL_BPF_MATERIALS   = sorted(set(p["material"]  for p in ALL_BPF_PRODUCTS))
+# The material dropdown offers exactly the four specified cavity materials.
+ALL_BPF_MATERIALS   = list(TEMP_MATERIALS.keys())
+
+
+def product_material_ok(prod: dict, material: str) -> bool:
+    """True if a catalogue product is made of / modelled by the given material."""
+    if prod["material"] == material:
+        return True
+    return prod["material"] == NEWPORT_BPF_MATERIAL and material.startswith("Composite")
 
 # =============================================================================
 #  Laser discrete slider values  (from verified catalogue ranges, Laser.md)
@@ -284,89 +362,89 @@ LASER_PRODUCTS = [
 ]
 
 # =============================================================================
-#  Viewing Screen / Diffuser Products  (from Screen.md)
+#  Viewing lenses: plano-convex singlets, EFL 100-500 mm
+#  (Thorlabs, Edmund Optics, Newport, OptoSigma catalogues, collected Dec 2026;
+#  source sheet "Plano-Convex Lenses 100-500 mm.xlsx", stored as CSV)
 # =============================================================================
-SCREEN_PRODUCTS = [
-    # Thorlabs
-    {"manufacturer":"Thorlabs","model":"DG10-220","type":"Ground glass diffuser",
-     "size":"Ø25.4 mm","material":"N-BK7","thickness_mm":2.0,"grit":"220 grit",
-     "wavelength_range_nm":(350,2000),"transmission":">90%",
-     "note":"1 in diameter; mounted and unmounted options available.",
-     "url":"https://www.thorlabs.com/thorproduct.cfm?partnumber=DG10-220"},
-    {"manufacturer":"Thorlabs","model":"DG10-600","type":"Ground glass diffuser",
-     "size":"Ø25.4 mm","material":"N-BK7","thickness_mm":2.0,"grit":"600 grit",
-     "wavelength_range_nm":(350,2000),"transmission":">90%",
-     "note":"Finer grit for better fringe contrast; 1 in diameter.",
-     "url":"https://www.thorlabs.com/thorproduct.cfm?partnumber=DG10-600"},
-    {"manufacturer":"Thorlabs","model":"DG20-120","type":"Ground glass diffuser",
-     "size":"Ø50.8 mm","material":"N-BK7","thickness_mm":2.0,"grit":"120 grit",
-     "wavelength_range_nm":(350,2000),"transmission":">90%",
-     "note":"2 in diameter; larger active area for broad fringe field.",
-     "url":"https://www.thorlabs.com/thorproduct.cfm?partnumber=DG20-120"},
-    {"manufacturer":"Thorlabs","model":"DG20-600","type":"Ground glass diffuser",
-     "size":"Ø50.8 mm","material":"N-BK7","thickness_mm":2.0,"grit":"600 grit",
-     "wavelength_range_nm":(350,2000),"transmission":">90%",
-     "note":"2 in diameter; fine grit for high fringe resolution.",
-     "url":"https://www.thorlabs.com/thorproduct.cfm?partnumber=DG20-600"},
-    {"manufacturer":"Thorlabs","model":"DGK01 (kit)","type":"Ground glass diffuser kit",
-     "size":"Five Ø25.4 mm mounted","material":"N-BK7","thickness_mm":2.0,"grit":"120/220/600/1500",
-     "wavelength_range_nm":(350,2000),"transmission":">90%",
-     "note":"Kit of five SM1-mounted diffusers for grit comparison during prototyping.",
-     "url":"https://www.thorlabs.com/thorproduct.cfm?partnumber=DGK01"},
-    # Edmund Optics
-    {"manufacturer":"Edmund Optics","model":"70-242","type":"White diffusing glass",
-     "size":"15×15 mm","material":"White diffusing glass","thickness_mm":1.25,"grit":"bulk diffusing",
-     "wavelength_range_nm":(400,700),"transmission":"semi-opaque",
-     "note":"Near-Lambertian transmitted light; explicitly listed as viewing screen. Visible band only.",
-     "url":"https://www.edmundoptics.com/p/15-x-15mm-white-diffusing-glass/53448/"},
-    {"manufacturer":"Edmund Optics","model":"70-243","type":"White diffusing glass",
-     "size":"Ø20 mm","material":"White diffusing glass","thickness_mm":1.25,"grit":"bulk diffusing",
-     "wavelength_range_nm":(400,700),"transmission":"semi-opaque",
-     "note":"Round format viewing screen; visible band only.",
-     "url":"https://www.edmundoptics.com/p/20mm-dia-white-diffusing-glass/53449/"},
-    {"manufacturer":"Edmund Optics","model":"70-245","type":"White diffusing glass",
-     "size":"Ø30 mm","material":"White diffusing glass","thickness_mm":1.25,"grit":"bulk diffusing",
-     "wavelength_range_nm":(400,700),"transmission":"semi-opaque",
-     "note":"Larger aperture viewing screen; visible band only.",
-     "url":"https://www.edmundoptics.com/p/30mm-dia-white-diffusing-glass/53451/"},
-    {"manufacturer":"Edmund Optics","model":"TECHSPEC GGD (family)","type":"Ground glass diffuser",
-     "size":"5 mm \u2013 250\u00d7250 mm","material":"Float glass / Fused silica","thickness_mm":1.6,"grit":"120/220/600",
-     "wavelength_range_nm":(350,2000),"transmission":"not stated",
-     "note":"Sandblasted first surface; multiple sizes. Fused silica option available for UV.",
-     "url":"https://www.edmundoptics.com/f/ground-glass-diffusers/12287/"},
-    # OptoSigma
-    {"manufacturer":"OptoSigma","model":"DFB1-30C02-240","type":"Ground glass diffuser",
-     "size":"Ø30 mm","material":"BK7","thickness_mm":2.0,"grit":"#240",
-     "wavelength_range_nm":(400,2000),"transmission":"not stated",
-     "note":"Front sandblasted, rear polished; 90% clear aperture; ~4\u03bb rear flatness.",
-     "url":"https://www.optosigma.com/us_en/optics/filters/diffusers/ground-glass-diffusers.html"},
-    {"manufacturer":"OptoSigma","model":"DFB1-30C02-800","type":"Ground glass diffuser",
-     "size":"Ø30 mm","material":"BK7","thickness_mm":2.0,"grit":"#800",
-     "wavelength_range_nm":(400,2000),"transmission":"not stated",
-     "note":"Finer grind; reduced diffusion for sharper fringe contrast.",
-     "url":"https://www.optosigma.com/us_en/optics/filters/diffusers/ground-glass-diffusers.html"},
-    {"manufacturer":"OptoSigma","model":"DFSQ1 (Fused Silica family)","type":"Ground glass diffuser",
-     "size":"Ø30 or Ø50 mm","material":"Synthetic Fused Silica","thickness_mm":2.0,"grit":"multiple",
-     "wavelength_range_nm":(200,2000),"transmission":"not stated",
-     "note":"UV-transparent (200 nm+); preferred when UV laser source is used.",
-     "url":"https://www.optosigma.com/us_en/optics/filters/diffusers/ground-glass-diffusers.html"},
-    # Knight Optical
-    {"manufacturer":"Knight Optical","model":"DGP2500","type":"Ground glass diffuser",
-     "size":"Ø25 mm","material":"Borosilicate","thickness_mm":3.3,"grit":"40 \u00b5m finish",
-     "wavelength_range_nm":(320,2600),"transmission":"not stated",
-     "note":"One side ground, other polished; scatter up to 10\u00b0 (family claim).",
-     "url":"https://www.knightoptical.com/stock/windows-and-diffusers/diffusers/ground-glass-diffuser"},
-    {"manufacturer":"Knight Optical","model":"DGP5000","type":"Ground glass diffuser",
-     "size":"Ø50 mm","material":"Borosilicate","thickness_mm":3.3,"grit":"40 \u00b5m finish",
-     "wavelength_range_nm":(320,2600),"transmission":"not stated",
-     "note":"Larger broadband format; test fringe contrast before selection.",
-     "url":"https://www.knightoptical.com/stock/ground-glass-diffuser-borosilicate-50mmdia-x-3-3mmthk-dgp5000"},
-    {"manufacturer":"Knight Optical","model":"DGF5050","type":"Ground glass diffuser",
-     "size":"50\u00d750 mm","material":"UV Fused Silica","thickness_mm":2.0,"grit":"40 \u00b5m finish",
-     "wavelength_range_nm":(175,2500),"transmission":"not stated",
-     "note":"Broadband UV to NIR; recommended for 405 nm and shorter wavelengths.",
-     "url":"https://www.knightoptical.com/stock/ground-glass-diffuser-uvfs-50x50x2mmthk-dgf5050"},
-]
+import csv as _csv
+from pathlib import Path as _Path
+
+LENS_CSV = _Path(__file__).with_name("data") / "lenses_plano_convex.csv"
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _load_lenses() -> list[dict]:
+    out = []
+    with open(LENS_CSV, newline="", encoding="utf-8") as f:
+        for r in _csv.DictReader(f):
+            out.append({
+                "vendor": r["Vendor"], "part": r["Part #"], "type": r["Lens type"],
+                "diameter_mm": _num(r["Diameter (mm)"]), "efl_mm": _num(r["EFL (mm)"]),
+                "coating": r["AR coating / design wavelength"],
+                "coat_min_nm": _num(r["Coating min (nm)"]), "coat_max_nm": _num(r["Coating max (nm)"]),
+                "price": _num(r["Price"]), "currency": r["Currency"],
+                "bfl_mm": _num(r["BFL (mm)"]), "material": r["Material"],
+                "na": _num(r["NA"]), "availability": r["Availability"],
+                "family": r["Product family"], "description": r["Description"],
+                "url": r["Product page"],
+            })
+    return out
+
+
+LENS_PRODUCTS = _load_lenses()
+
+# Nominal focal lengths offered for the viewing lens (vendor EFLs such as 100.12,
+# 100.3 or 101.6 mm are grouped with the nearest nominal value within 2 %).
+LENS_EFL_TOL = 0.02
+
+
+def _nominal_efls(vals) -> list[float]:
+    out: list[float] = []
+    for v in sorted(vals):
+        if not out or (v - out[-1]) / out[-1] > LENS_EFL_TOL:
+            out.append(float(round(v)))
+    return out
+
+
+LENS_EFLS_MM = _nominal_efls(p["efl_mm"] for p in LENS_PRODUCTS if p["efl_mm"])
+
+
+# Laser-line (V-coat) parts are designed for discrete lines, e.g. "532 / 1064 nm";
+# they are accepted when the laser is within 1 % of one of those lines.
+LASER_LINE_TOL = 0.01
+
+
+def lens_covers(p: dict, wavelength_nm: float) -> bool:
+    lo, hi = p["coat_min_nm"], p["coat_max_nm"]
+    if lo is None or hi is None:
+        return False
+    if "laser line" in p["coating"].lower():
+        import re
+        lines = [float(v) for v in re.findall(r"\d+(?:\.\d+)?", p["coating"].split("nm")[0])]
+        return any(abs(wavelength_nm - l) / l <= LASER_LINE_TOL for l in lines)
+    return lo <= wavelength_nm <= hi
+
+
+def matching_lens_products(wavelength_nm: float, efl_mm: float | None = None) -> list[dict]:
+    """Lenses whose AR-coating band (or laser-line design wavelength) covers the laser wavelength.
+
+    If efl_mm is given, only lenses whose focal length is within 2 % of it are kept.
+    """
+    out = []
+    for p in LENS_PRODUCTS:
+        if not lens_covers(p, wavelength_nm):
+            continue
+        if efl_mm and abs(p["efl_mm"] - efl_mm) / efl_mm > LENS_EFL_TOL:
+            continue
+        out.append(p)
+    return out
+
 
 # =============================================================================
 #  Custom fabrication companies (shown when Custom mode is active)
@@ -409,7 +487,7 @@ def matching_bpf_products(material: str, radius_um: float, cavity_um: float,
     """Return BPF products matching the given parameters (approximate matching)."""
     out = []
     for p in ALL_BPF_PRODUCTS:
-        mat_ok = (material == CUSTOM_MATERIAL_KEY) or (p["material"] == material)
+        mat_ok = (material == CUSTOM_MATERIAL_KEY) or product_material_ok(p, material)
         rad_ok = abs(p["radius_um"] - radius_um) / max(radius_um, 1) < 0.5   # within 50%
         cwl = p.get("cwl_nm", 0)
         wl_ok = abs(cwl - wavelength_nm) <= tol_nm
@@ -423,12 +501,6 @@ def matching_laser_products(wavelength_nm: float, tol_nm: float = 30.0) -> list[
     return [p for p in LASER_PRODUCTS if abs(p["wavelength_nm"] - wavelength_nm) <= tol_nm]
 
 
-def matching_screen_products(wavelength_nm: float) -> list[dict]:
-    """Return screen/diffuser products whose wavelength range covers the selected wavelength."""
-    return [p for p in SCREEN_PRODUCTS
-            if p["wavelength_range_nm"][0] <= wavelength_nm <= p["wavelength_range_nm"][1]]
-
-
 # =============================================================================
 #  Material-specific discrete slider value sets  (units: mm)
 # =============================================================================
@@ -438,7 +510,7 @@ def material_radii_mm(material: str) -> list[float]:
     out = sorted(set(
         round(p["radius_um"] / 1000.0, 3)
         for p in ALL_BPF_PRODUCTS
-        if p["material"] == material
+        if product_material_ok(p, material)
     ))
     return out if out else [6.25, 10.1, 12.5, 25.0]   # fallback
 
@@ -448,12 +520,12 @@ def material_cavities_mm(material: str, radius_mm: float | None = None) -> list[
     out = sorted(set(
         round(p["cavity_length_um"] / 1000.0, 3)
         for p in ALL_BPF_PRODUCTS
-        if p["material"] == material
+        if product_material_ok(p, material)
         and (radius_mm is None
              or abs(p["radius_um"] / 1000.0 - radius_mm) < 0.5)
     ))
     return out if out else [2.0, 3.3, 5.0, 5.4, 5.9, 6.4, 6.9, 7.9]   # fallback
 
 
-# All materials from TEMP_MATERIALS (used in custom mode)
-ALL_TEMP_MATERIAL_KEYS = sorted(TEMP_MATERIALS.keys())
+# All built-in materials (kept for backwards compatibility)
+ALL_TEMP_MATERIAL_KEYS = list(TEMP_MATERIALS.keys())
