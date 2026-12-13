@@ -26,67 +26,58 @@ tabs = st.tabs([
 # TAB 1 · FPI & Temperature Sensing
 # ===========================================================================
 with tabs[0]:
-    st.subheader("Extrinsic Fabry\u2013P\u00e9rot Interferometer (EFPI)")
-
+    st.subheader("Fabry\u2013P\u00e9rot Cavity and Fringes")
     st.markdown(
-        "An EFPI consists of a fibre end and a reflecting diaphragm (or etalon) separated by a cavity "
-        "of length \\(L\\). Light reflected from the two surfaces interferes; the intensity at the "
-        "photodetector oscillates as the optical path length (OPL) changes:"
+        "The sensor is a Fabry\u2013P\u00e9rot cavity of length \\(L\\) and refractive index \\(n\\) between two "
+        "faces of reflectivity \\(R\\). Light leaving the cavity at angle \\(\\theta\\) forms rings on the screen "
+        "(radius \\(\\rho = f\\tan\\theta\\) behind a viewing lens of focal length \\(f\\)), with the Airy intensity:"
     )
-    st.latex(r"I = I_0\!\left[1 + V\sin\!\left(\varphi_b + \Delta\varphi\right)\right], \quad"
-             r"\Delta\varphi = \frac{4\pi}{\lambda}\,\Delta(\mathrm{OPL})")
-
+    st.latex(r"I = \frac{1}{1 + F\sin^2(\delta/2)},\qquad F = \frac{4R}{(1-R)^2},\qquad"
+             r"\delta = \frac{4\pi\,nL\cos\theta}{\lambda}")
     st.markdown(
-        "\\(V\\) is the fringe visibility, which falls as the cavity lengthens due to Gaussian-beam "
-        "divergence (mode-field radius \\(w_m \\approx 5.2\\,\\mu\\mathrm{m}\\)):"
+        "The fringe contrast is scaled by \\(V_0\\gamma\\), where \\(V_0\\) is the intrinsic (alignment) "
+        "visibility and \\(\\gamma\\) the loss from the laser linewidth \\(\\Delta\\lambda_{\\mathrm{laser}}\\):"
     )
-    st.latex(r"V = \frac{V_0}{\sqrt{1+\!\left(\dfrac{2L\lambda}{\pi w_m^2}\right)^{\!2}}}")
-
-    st.markdown("The maximum sensitivity is achieved at **quadrature** (\\(\\varphi_b = \\pi/2\\)).")
+    st.latex(r"\gamma = \exp\!\left[-\frac{\left(\pi\cdot 2nL\cdot\Delta\lambda_{\mathrm{laser}}/\lambda^2\right)^2}{4\ln 2}\right]")
+    st.markdown(
+        "For the uncoated glasses \\(R\\) is the Fresnel reflectance \\(((n-1)/(n+1))^2\\approx 0.035\\), so the "
+        "fringes are weak and broad; the composites' dielectric mirrors (\\(R = 0.90\\)) give sharp rings."
+    )
 
     st.subheader("Temperature Sensing with an FPI Cavity")
-
     st.markdown(
-        "For temperature sensing, the optical path length changes via two mechanisms acting on the "
-        "cavity material or spacer:"
+        "A temperature change \\(\\Delta T\\) changes both the refractive index and the cavity length:"
     )
-    st.markdown("**1. Thermal expansion** \u2014 the physical length \\(L_0\\) increases linearly with temperature:")
-    st.latex(r"\Delta L = \alpha_L\, L_0\, \Delta T")
+    st.latex(r"n(T) = n_{ref} + \frac{dn}{dT}(T - T_{ref}),\qquad L(T) = L(1 + \alpha\,\Delta T)")
+    st.markdown("From the resonance condition \\(m\\lambda = 2nL\\), the resonance wavelength shifts by")
+    st.latex(r"\Delta\lambda = \lambda\left[\frac{(n+\Delta n)(1+\alpha\Delta T)}{n} - 1\right]"
+             r"\approx \lambda\left(\frac{1}{n}\frac{dn}{dT} + \alpha\right)\Delta T \equiv S\,\Delta T")
+
+    st.subheader("Free Spectral Range and the One-FSR Check")
+    st.latex(r"\mathrm{FSR} = \frac{\lambda^2}{2nL},\qquad \Delta T_{\mathrm{unamb}} = \frac{\mathrm{FSR}}{|S|}")
     st.markdown(
-        "where \\(\\alpha_L\\) is the linear thermal-expansion coefficient of the cavity material \\([\\mathrm{K}^{-1}]\\)."
-    )
-
-    st.markdown("**2. Thermo-optic effect** \u2014 the refractive index \\(n\\) changes with temperature:")
-    st.latex(r"\Delta n = \frac{dn}{dT}\,\Delta T")
-
-    st.markdown("The net optical-path change and resulting phase shift:")
-    st.latex(r"\Delta\mathrm{OPL} = 2\!\left(n\,\alpha_L + \frac{dn}{dT}\right)\!L_0\,\Delta T")
-    st.latex(r"\Delta\varphi = \frac{4\pi L_0}{\lambda}\!\left(n\alpha_L + \frac{dn}{dT}\right)\!\Delta T"
-             r"\;\equiv\; S_\varphi\,\Delta T")
-
-    st.markdown("The temperature sensitivity of the interferometric voltage output near quadrature:")
-    st.latex(r"S = \frac{dV}{dT} = K\,V\,\cos(\varphi_b)\cdot S_\varphi"
-             r"= K\,V\,\cos(\varphi_b)\cdot\frac{4\pi L_0}{\lambda}\!\left(n\alpha_L+\frac{dn}{dT}\right)")
-    st.markdown(
-        "where \\(K = 0.9\\,P_{\\mathrm{rx}}\\,R_f\\) is the mean detector voltage "
-        "(photoresponsivity \\(\\approx 0.9\\) A/W, received power \\(P_{\\mathrm{rx}}\\), "
-        "transimpedance gain \\(R_f\\))."
+        "A shift of one FSR looks the same as no shift, so **Synthesize** only accepts a design whose full "
+        "temperature span moves the resonance by less than one FSR: \\(|S|\\,(T_{max}-T_{min}) < \\mathrm{FSR}\\). "
+        "If it fails, the app gives the widest allowed span and the longest allowed cavity "
+        "\\(L_{max} = \\lambda^2 / (2n|S|(T_{max}-T_{min}))\\)."
     )
 
     st.subheader("Noise Budget")
-    st.markdown("Three independent noise sources add in quadrature to give the total current noise:")
-    st.latex(r"i_n = \sqrt{i_{\mathrm{shot}}^2 + i_{\mathrm{thermal}}^2 + i_{\mathrm{RIN}}^2}")
-    st.latex(r"i_{\mathrm{shot}}=\sqrt{2qI_{dc}},\quad"
-             r"i_{\mathrm{thermal}}=\sqrt{\frac{4k_BT_K}{R_f}},\quad"
-             r"i_{\mathrm{RIN}}=I_{dc}\cdot 10^{\mathrm{RIN}_{\mathrm{dB}}/20}")
     st.markdown(
-        "The voltage noise standard deviation (single reading, measurement bandwidth \\(B\\)):"
+        "The photodiode responsivity is \\(r = 0.8\\,\\lambda[\\mathrm{nm}]/1239.84\\) A/W (80 % quantum efficiency) "
+        "and the received power \\(P_{\\mathrm{rx}}\\) is the power at a bright fringe. At the steepest point of "
+        "the fringe \\(\\delta_q\\) the detector current is \\(I_{dc} = r P_{\\mathrm{rx}} I(\\delta_q)\\). "
+        "Three independent noise sources add in quadrature:"
     )
-    st.latex(r"\sigma_V = i_n\,\sqrt{B}\,R_f \quad [\mathrm{mV}]")
+    st.latex(r"i_n = \sqrt{2qI_{dc} + \frac{4k_BT_K}{R_f} + \left(I_{dc}\,10^{\mathrm{RIN}_{\mathrm{dB}}/20}\right)^2},"
+             r"\qquad \sigma_V = i_n\sqrt{B}\,R_f")
+    st.markdown("The voltage noise is converted to an equivalent wavelength noise with the fringe slope:")
+    st.latex(r"\sigma_\lambda = \frac{\sigma_V}{r P_{\mathrm{rx}} R_f\,\max\left|\frac{dI}{d\delta}\right|"
+             r"\cdot\dfrac{4\pi nL}{\lambda^2}}")
 
     st.subheader("Detection Limit and Signal-to-Noise Ratio")
-    st.latex(r"\mathrm{LOD} = \frac{3\sigma_V}{S},\quad"
-             r"\mathrm{SNR} = \frac{S\,\Delta T_{\mathrm{FS}}}{\sigma_V}")
+    st.latex(r"\mathrm{LOD} = \frac{3\sigma_\lambda}{S},\quad"
+             r"\mathrm{SNR} = \frac{S\,\Delta T_{\mathrm{FS}}}{\sigma_\lambda}")
     st.markdown(
         "where \\(\\Delta T_{\\mathrm{FS}} = T_{\\mathrm{max}} - T_{\\mathrm{min}}\\) is the full-scale temperature range."
     )
@@ -105,19 +96,24 @@ with tabs[0]:
 
     st.subheader("Material Properties for Temperature Sensing")
     st.markdown(
-        "The table below lists the material properties stored in the database. "
+        "The four cavity materials and their built-in values (from the project document \u201cFPI Sensor Lab: Cavity Material Specifications\u201d). "
         "\\(n\\) is the refractive index, \\(dn/dT\\) the thermo-optic coefficient, "
-        "and \\(\\alpha_L\\) the linear thermal-expansion coefficient."
+        "\\(\\alpha\\) the linear thermal-expansion coefficient and \\(R\\) the face reflectivity. "
+        "Fused silica and Borofloat 33 use a Sellmeier index, so n depends on the laser wavelength; the composites "
+        "use an effective dn/dT that reproduces Newport\u2019s 0.015 nm/\u00b0C shift at any wavelength."
     )
-    from core.databases import TEMP_MATERIALS
+    from core.databases import TEMP_MATERIALS, material_optics
     rows_m = []
     for mname, mp in TEMP_MATERIALS.items():
+        o = material_optics(mname, 1550.0)
         rows_m.append({
-            "Material": mname,
-            "n": f"{mp['n']:.3f}",
-            "dn/dT [×10⁻⁵ K⁻¹]": f"{mp['dn_dT']*1e5:.2f}",
-            "α_L [×10⁻⁶ K⁻¹]": f"{mp['alpha']*1e6:.2f}",
-            "E [GPa]": f"{mp['E']:.0f}",
+            "Material": mp["label"],
+            "n at 1550 nm": f"{o['n']:.5f}",
+            "dn/dT [×10⁻⁶ /°C]": f"{o['dn_dT']*1e6:.2f}",
+            "α [×10⁻⁶ /°C]": (f"{o['alpha']*1e6:.2f}" if o["alpha"] else "included in dn/dT"),
+            "R": f"{o['R']:.4f}",
+            "S at 1550 nm [pm/°C]": f"{1550e3*(o['dn_dT']/o['n']+o['alpha']):.2f}",
+            "Basis": mp["basis"],
         })
     import pandas as pd
     st.dataframe(pd.DataFrame(rows_m), hide_index=True, use_container_width=True)

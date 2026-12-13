@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPI Temperature Sensor Lab</title>
+<meta name="claude:search" content="A Fabry-Perot interferometer temperature sensor simulator. You type the cavity material, diaphragm radius, cavity length, laser wavelength, fringe visibility, optical power, linewidth, transimpedance gain and temperature range, then synthesize the sensor and see its ring pattern at the reference temperature. A slider changes the refractive index of the cavity across the temperature range and shows the resulting wavelength shift and temperature change live, with an intensity profile, finesse, free spectral range and detector readings.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a precise optics-bench instrument, quiet and clinical
+   IDEA: the observation screen of an etalon bench beside a spec sheet you fill in
+   PICTURE: the live ring pattern through the diaphragm, with the Δn slider directly under it
+   COLOUR and TYPE: near-black lab ground, the beam colour as the one accent; Instrument Sans + JetBrains Mono for values
+   LAYOUT: screen + slider left, spec form right; profile, instrument numbers and sensor readout below; stacks when narrow */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f2,#0b0c0e);--panel:light-dark(#ffffff,#15171b);--ink:light-dark(#16181c,#e8e9ec);--mut:light-dark(#5d626b,#9aa0aa);--line:light-dark(#dcdde0,#272a31);--acc:#ff3b1f;--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1320px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+h2{font-size:17px;margin:0 0 10px}
+p.lead{margin:0;color:var(--mut);max-width:72ch}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-bottom:0">
+<h1>FPI temperature sensor lab</h1>
+<p class="lead">Fill in the sensor specification and press Synthesize. The screen shows the fringe pattern at the reference temperature. Move the Δn slider to change the cavity's refractive index within your temperature range; Δλ and ΔT follow instantly. Pressure is held constant.</p>
+</header>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px;align-items:start}
+.screen{background:#000;border-radius:14px;overflow:hidden;position:relative;aspect-ratio:1;box-shadow:0 20px 50px -20px rgba(0,0,0,.6)}
+.screen canvas{width:100%;height:100%;display:block}
+.screen .tag{position:absolute;left:12px;bottom:10px;color:#cfd3da;font-size:13px;background:rgba(0,0,0,.6);padding:3px 8px;border-radius:6px}
+.screen .tag.top{top:10px;bottom:auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.slider{margin-top:16px}
+.slider input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
+.ends{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mut)}
+.big{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:14px}
+.big div{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--bg)}
+.big label{display:block;font-size:13px;color:var(--mut)}
+.big output{display:block;font-size:clamp(22px,3vw,30px);font-weight:600;white-space:nowrap}
+.sub2{font-size:14px;color:var(--mut);margin-top:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button,.chk{font:600 14px "Instrument Sans",sans-serif;min-height:42px;padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.on{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.chk{display:inline-flex;align-items:center;gap:8px}
+fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:14px 0 4px}
+fieldset:first-of-type{border-top:0;padding-top:0}
+legend{font-weight:700;font-size:16px;padding:0 0 8px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.f label{display:block;font-size:14px;font-weight:600;margin-bottom:3px}
+.f input,.f select{width:100%;font:16px "JetBrains Mono",monospace;min-height:42px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.f select{font-family:"Instrument Sans",sans-serif}
+.f small{display:block;color:var(--mut);font-size:13px;margin-top:2px}
+.wide{grid-column:1/-1}
+#err{color:var(--bad);font-size:14px;margin:8px 0 0;min-height:1em}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.grid,.big{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band">
+<div class="main">
+  <div>
+    <div class="screen"><canvas id="scr" width="640" height="640"></canvas><span class="tag top mono" id="ttag"></span><span class="tag mono" id="fov"></span></div>
+    <div class="card slider">
+      <h2>Refractive-index change Δn</h2>
+      <input type="range" id="dn" step="any" aria-label="Refractive index change">
+      <div class="ends mono"><span id="eL"></span><span id="eM"></span><span id="eR"></span></div>
+      <div class="big">
+        <div><label for="o_dl">Δλ (resonance shift)</label><output class="mono" id="o_dl">0 pm</output></div>
+        <div><label for="o_dT">ΔT (from reference)</label><output class="mono" id="o_dT">0 °C</output></div>
+      </div>
+      <div class="sub2 mono" id="o_now"></div>
+      <div class="row">
+        <button id="sweep">▶ Sweep temperature range</button>
+        <button id="toref">Back to reference</button>
+        <label class="chk"><input type="checkbox" id="mono"> Monochrome screen</label>
+      </div>
+    </div>
+  </div>
+
+  <form class="card" id="spec" novalidate>
+    <fieldset><legend>FPI parameters</legend>
+      <div class="grid">
+        <div class="f wide"><label for="mat">Cavity material</label>
+          <select id="mat"><option value="borofloat">Borofloat 33</option><option value="silica">Fused silica</option><option value="bpf145">Composite n_eff=1.45 (Newport BPF)</option><option value="bpf205">Composite n_eff=2.05 (Newport BPF)</option></select></div>
+        <div class="f"><label for="a">Diaphragm radius [mm]</label><input id="a" type="number" step="any" min="0"></div>
+        <div class="f"><label for="L">Cavity length [mm]</label><input id="L" type="number" step="any" min="0"></div>
+        <div class="f wide"><label for="fl">Viewing lens focal length [mm]</label><input id="fl" type="number" step="any" min="0"></div>
+      </div>
+    </fieldset>
+    <fieldset><legend>Laser parameters</legend>
+      <div class="grid">
+        <div class="f"><label for="lam">Laser wavelength [nm]</label><input id="lam" type="number" step="any"></div>
+        <div class="f"><label for="V0">Intrinsic fringe visibility V₀</label><input id="V0" type="number" step="any" min="0" max="1"></div>
+        <div class="f"><label for="Pw">Received optical power [µW]</label><input id="Pw" type="number" step="any" min="0"></div>
+        <div class="f"><label for="lw">Laser linewidth Δλ [pm]</label><input id="lw" type="number" step="any" min="0"></div>
+        <div class="f"><label for="G">Transimpedance gain [kΩ]</label><input id="G" type="number" step="any" min="0"></div>
+      </div>
+    </fieldset>
+    <fieldset><legend>Measurement settings</legend>
+      <div class="grid">
+        <div class="f"><label for="Tmin">Temperature minimum [°C]</label><input id="Tmin" type="number" step="any"></div>
+        <div class="f"><label for="Tmax">Temperature maximum [°C]</label><input id="Tmax" type="number" step="any"></div>
+        <div class="f"><label for="Tref">Reference temperature [°C]</label><input id="Tref" type="number" step="any"></div>
+      </div>
+    </fieldset>
+    <button class="pri" type="submit" style="width:100%;margin-top:10px">Synthesize sensor</button>
+    <p id="err" role="alert"></p>
+  </form>
+</div>
+</section>
+
+<style>
+.lower{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px}
+.fig{position:relative;height:260px}.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+dl.ro{display:grid;grid-template-columns:1fr auto;gap:6px 14px;margin:0}
+dl.ro dt{color:var(--mut);font-size:14px}dl.ro dd{margin:0;text-align:right;font-size:14px;white-space:nowrap}
+.eq{font-size:14px;color:var(--mut);margin:12px 0 0;line-height:1.7}
+.eq b{color:var(--ink);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}th{color:var(--mut);font-weight:600}
+td:first-child,th:first-child{text-align:left}
+table.spec td,table.spec th{text-align:left;vertical-align:top;padding:8px 8px}
+table.spec td:nth-child(2){font-family:"JetBrains Mono",monospace;white-space:nowrap}
+table.spec td:nth-child(3){min-width:280px;color:var(--mut)}
+table.spec a,.eq a{color:inherit}
+.tagk{display:inline-block;font-size:12px;font-weight:600;padding:1px 7px;border-radius:99px;border:1px solid var(--line);margin-left:6px;white-space:nowrap}
+.tagk.m{background:light-dark(#e5f4e4,#14301a)}.tagk.d{background:light-dark(#e7f1fb,#142536)}.tagk.e{background:light-dark(#f9eeda,#3a2a10)}
+.tagk.u{background:light-dark(#efe7fb,#2a1d3c)} /* [Sensor Lab integration] user-entered values */
+.warn{color:var(--bad);font-size:14px;margin:0 0 10px;border:1px solid var(--bad);border-radius:8px;padding:8px 10px}
+.scroll{overflow-x:auto}
+.stack3{display:grid;gap:24px}
+@media(max-width:860px){.lower{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:0">
+<div class="lower">
+  <div class="stack3">
+    <div class="card">
+      <h2>Intensity across the screen (centre → edge)</h2>
+      <div class="fig"><canvas id="prof"></canvas></div>
+      <p class="eq"><b>I<sub>Airy</sub> = 1 / (1 + F sin²(δ/2))</b>, &nbsp;δ = 4π n L cos θ / λ, &nbsp;F = 4R/(1−R)², &nbsp;θ = arctan(ρ/f). The fringe contrast is scaled by V₀·γ, where γ = exp[−(π·2nL·Δλ<sub>laser</sub>/λ²)²/(4 ln 2)] is the loss from laser linewidth.</p>
+    </div>
+    <div class="card">
+      <h2>Synthesized sensor parameters</h2>
+      <p class="warn" id="rwarn" role="status" hidden></p>
+      <dl class="ro mono" id="sens"></dl>
+      <p class="eq">Model: n(T) = n<sub>ref</sub> + (dn/dT)(T − T<sub>ref</sub>), so ΔT = Δn/(dn/dT). The cavity also expands, L(T) = L(1 + αΔT), so the resonance shift is Δλ = λ[(n+Δn)(1+αΔT)/n − 1] ≈ λ(Δn/n + αΔT). Photodiode responsivity assumes 80% quantum efficiency; the received power is taken as the power at a bright fringe.</p>
+      <p class="eq" id="msrc"></p>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Instrument numbers</h2>
+    <dl class="ro mono" id="ro"></dl>
+    <div class="scroll"><table class="mono"><thead><tr><th>Bright ring</th><th>Order m</th><th>Radius ρ</th><th>Angle θ</th></tr></thead><tbody id="rings"></tbody></table></div>
+  </div>
+</div>
+<div class="card" style="margin-top:24px">
+  <h2 id="specH">Material specifications</h2>
+  <p class="eq" style="margin-top:0">The values built into the lab for the selected cavity material, with the reason for each and its source. <span class="tagk m">published</span> <span class="tagk d">derived</span> <span class="tagk e">assumption</span> &nbsp;Full justification: <a href="https://claude.ai/artifact/DeSjueSuS6TjP8s2PPF1vA" target="_blank" rel="noopener">FPI Sensor Lab: Cavity Material Specifications</a>.</p>
+  <div class="scroll"><table class="spec"><thead><tr><th>Quantity</th><th>Value used</th><th>Justification</th><th>Source</th></tr></thead><tbody id="specT"></tbody></table></div>
+  <p class="eq" id="specS"></p>
+</div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+// ---- Cavity materials: everything the calculation needs, per material ----
+// Fused silica: Malitson (1965) Sellmeier, λ in µm.
+function nSilica(um){const l2=um*um;return Math.sqrt(1+0.6961663*l2/(l2-0.0684043**2)+0.4079426*l2/(l2-0.1162414**2)+0.8974794*l2/(l2-9.896161**2))}
+// Borofloat 33: SCHOTT gives n = 1.47133 at 589.3 nm but no dispersion formula; its dispersion is taken
+// as that of silica (it is ~81% SiO2), shifted to match SCHOTT's value.
+const BF_OFFSET=1.47133-nSilica(0.5893);
+const fresnel=n=>((n-1)/(n+1))**2;
+const L_MAL='<a href="https://www.doi.org/10.1364/JOSA.55.001205" target="_blank" rel="noopener">Malitson 1965</a>',
+ L_REGO='<a href="https://www.mdpi.com/1424-8220/23/13/6023" target="_blank" rel="noopener">Rego 2023</a>',
+ L_COR='<a href="https://www.corning.com/media/worldwide/csm/documents/HPFS_7980_Germicidal_Irradiation.pdf" target="_blank" rel="noopener">Corning HPFS 7980</a>',
+ L_SCH='<a href="https://www.edmundoptics.com/ViewDocument/schott-borofloat-technical-data-sheet-english.pdf" target="_blank" rel="noopener">SCHOTT datasheet</a>',
+ L_NPS='<a href="https://www.newport.com/p/bandpass-filters/standard-bandpass-filters/" target="_blank" rel="noopener">Newport standard BPF</a>',
+ L_NPL='<a href="https://www.newport.com/f/laser-line-bandpass-filters" target="_blank" rel="noopener">Newport laser-line BPF</a>',
+ L_TAK='Takahashi, Appl. Opt. 34, 667 (1995)',L_MAC='Macleod, Thin-Film Optical Filters',L_FR='Fresnel equation';
+// spec rows: [quantity, value (fn of synthesized S), justification, source, kind]  kind: m=measured/published, e=estimate/assumption, d=derived
+const BPF_SPEC=ne=>[
+ ['Effective index n_eff',()=>ne.toFixed(2),'Project specification. Newport defines n_e in its angle-shift formula λ_θ = λ₀[1 − (n₀/n_e)² sin²θ]^½; '+(ne<1.8?'1.45 ↔ low-index spacer':'2.05 ↔ high-index spacer'),L_NPL,'m'],
+ ['Temperature shift k = dλ/dT',()=>'0.015 nm/°C','Middle of Newport\'s 0.01–0.02 nm/°C specification (linear in T)',L_NPS,'m'],
+ ['Effective dn/dT',v=>v.dndt.toExponential(3)+' /°C','Set so the lab reproduces k exactly: dn/dT = n_eff·k/λ',`Derived`,'d'],
+ ['Thermal expansion α_eff',()=>'0 (included in dn/dT)','Newport\'s k is a measured total, so it already contains expansion. From mλ = 2n_eff·d: (1/λ)dλ/dT = (1/n)dn/dT + α_eff = k/λ — one equation, two unknowns; every split gives S = k. Film thickening depends on the unpublished substrate (α_eff = (1+ν)/(1−ν)·α_f − 2ν/(1−ν)·α_s), so α_eff = 0 is chosen',L_TAK,'d'],
+ ['Face reflectivity R',()=>'0.90','Assumed for the dielectric mirror stacks. Not a single-surface Fresnel value (one H/L boundary gives only 2.9%); a quarter-wave stack (HL)ᴺH with n_H = 2.05, n_L = 1.45 gives R = 0.84–0.94 for N = 4–5 pairs',L_MAC,'e']];
+const MAT={
+ borofloat:{name:'Borofloat 33',n:lam=>nSilica(lam/1000)+BF_OFFSET,dndt:()=>3.0e-6,alpha:3.25e-6,R:n=>fresnel(n),
+  sRange:lam=>[1e-6,5e-6].map(d=>lam*1e3*(d/(nSilica(lam/1000)+BF_OFFSET)+3.25e-6)),sNote:'dn/dT estimate 1–5×10⁻⁶ /°C',
+  spec:[['Refractive index n(λ)',v=>v.n0.toFixed(5),'SCHOTT gives n = 1.47133 at 589.3 nm but no dispersion formula; silica\'s Sellmeier is shifted by +0.01293 to pass through it (Borofloat is ~81% SiO₂). Error ≈ ±0.001 in n, <0.1% in sensitivity',L_SCH+' + '+L_MAL,'m'],
+   ['Thermo-optic dn/dT',()=>'3.0×10⁻⁶ /°C','Not published by SCHOTT. Alkali-borosilicate glass has a much smaller dn/dT than silica; placed between silica (8.3×10⁻⁶) and low single-digit borosilicate-crown values. Largest uncertainty in the lab','Estimate','e'],
+   ['Thermal expansion α',()=>'3.25×10⁻⁶ /°C','SCHOTT value for 20–300 °C (ISO 7991), matching the sensor range',L_SCH,'m'],
+   ['Face reflectivity R',v=>v.R.toFixed(4),'Uncoated faces, normal incidence: R = ((n−1)/(n+1))²',L_FR,'d']],
+  src:'n: SCHOTT datasheet (1.47133 @ 589.3 nm) with silica-shaped dispersion. dn/dT ≈ +3.0×10⁻⁶ /°C is an estimate (SCHOTT publishes none). α = 3.25×10⁻⁶ /°C (SCHOTT). R: uncoated glass faces (Fresnel).'},
+ silica:{name:'Fused silica',n:lam=>nSilica(lam/1000),dndt:()=>8.3e-6,alpha:0.55e-6,R:n=>fresnel(n),
+  sRange:lam=>[8.16e-6,8.53e-6].map(d=>lam*1e3*(d/nSilica(lam/1000)+0.55e-6)),sNote:'measured dn/dT 8.16–8.53×10⁻⁶ /°C',
+  spec:[['Refractive index n(λ)',v=>v.n0.toFixed(5),'Malitson Sellmeier, fitted at 60 wavelengths 0.21–3.71 µm at 20 °C (residual ~10⁻⁵); valid at any λ typed',L_MAL,'m'],
+   ['Thermo-optic dn/dT',()=>'8.3×10⁻⁶ /°C','Measured 8.16–8.53×10⁻⁶ at 1.55 µm, 293 K for four silica glasses; middle value',L_REGO,'m'],
+   ['Thermal expansion α',()=>'0.55×10⁻⁶ /°C','Corning lists 0.52 (5–35 °C) and 0.57 ppm/°C (0–200 °C); value between them',L_COR,'m'],
+   ['Face reflectivity R',v=>v.R.toFixed(4),'Uncoated faces, normal incidence: R = ((n−1)/(n+1))²',L_FR,'d']],
+  src:'n: Malitson Sellmeier. dn/dT = 8.3×10⁻⁶ /°C (measured 8.16–8.53×10⁻⁶ at 1550 nm, 20 °C). α = 0.55×10⁻⁶ /°C. R: uncoated glass faces (Fresnel).'},
+ bpf145:{name:'Composite n_eff=1.45 (Newport BPF)',n:()=>1.45,dndt:lam=>1.45*0.015/lam,alpha:0,R:()=>0.90,sRange:()=>[10,20],sNote:'Newport 0.01–0.02 nm/°C',spec:BPF_SPEC(1.45),
+  src:'Thin-film bandpass filter, low-index spacer: n_eff = 1.45. Temperature shift 0.015 nm/°C (middle of Newport\'s 0.01–0.02 nm/°C spec), applied as an effective dn/dT that already includes expansion. R = 0.90 assumed for the dielectric mirror stacks.'},
+ bpf205:{name:'Composite n_eff=2.05 (Newport BPF)',n:()=>2.05,dndt:lam=>2.05*0.015/lam,alpha:0,R:()=>0.90,sRange:()=>[10,20],sNote:'Newport 0.01–0.02 nm/°C',spec:BPF_SPEC(2.05),
+  src:'Thin-film bandpass filter, high-index spacer: n_eff = 2.05. Temperature shift 0.015 nm/°C (middle of Newport\'s 0.01–0.02 nm/°C spec), applied as an effective dn/dT that already includes expansion. R = 0.90 assumed for the dielectric mirror stacks.'}
+};
+// ---- [Sensor Lab integration] values handed over by the Sensor Lab's Synthesize button ----
+// window.FPI_INIT = {values:{mat,a,L,fl,lam,V0,Pw,lw,G,Tmin,Tmax,Tref}, custom:{n,dndt,alpha,R}|null}
+const INJ=window.FPI_INIT||null;
+if(INJ&&INJ.custom){const c=INJ.custom,su=lam=>lam*1e3*(c.dndt/c.n+c.alpha),UI='Entered in the Sensor Lab (Custom parameters)';
+ MAT.custom={name:'Custom (from Sensor Lab)',n:()=>c.n,dndt:()=>c.dndt,alpha:c.alpha,R:()=>c.R,sRange:lam=>[su(lam),su(lam)],sNote:'user-entered values',
+  spec:[['Refractive index n',v=>v.n0.toFixed(5),UI,'User input','u'],['Thermo-optic dn/dT',v=>v.dndt.toExponential(3)+' /°C',UI,'User input','u'],
+   ['Thermal expansion α',v=>v.alpha.toExponential(3)+' /°C',UI,'User input','u'],['Face reflectivity R',v=>v.R.toFixed(4),UI,'User input','u']],
+  src:'Custom values entered in the Sensor Lab: n, dn/dT, α and R are used as typed, at every wavelength.'};
+ const o=document.createElement('option');o.value='custom';o.textContent=MAT.custom.name;$('mat').appendChild(o)}
+const FIELDS=['a','L','fl','lam','V0','Pw','lw','G','Tmin','Tmax','Tref'];
+const DEF={mat:'silica',a:1,L:0.5,fl:10,lam:1550,V0:0.9,Pw:100,lw:0.1,G:10,Tmin:20,Tmax:300,Tref:25};
+let saved=null;try{saved=JSON.parse(localStorage.getItem('fpi-sensor2')||'null')}catch(e){}
+const init={...DEF,...(INJ?INJ.values:(saved||{}))};if(!MAT[init.mat])init.mat='silica'; // [Sensor Lab integration] handed-over values win
+$('mat').value=init.mat;for(const k of FIELDS)$(k).value=init[k];
+
+let S=null,dn=0;
+
+function wlRGB(w){if(w<380||w>780)return [1,0.42,0.3];let r=0,g=0,b=0;
+ if(w<440){r=-(w-440)/60;b=1}else if(w<490){g=(w-440)/50;b=1}else if(w<510){g=1;b=-(w-510)/20}
+ else if(w<580){r=(w-510)/70;g=1}else if(w<645){r=1;g=-(w-645)/65}else{r=1}
+ let f=w<420?0.3+0.7*(w-380)/40:w>700?0.3+0.7*(780-w)/80:1;
+ return [r*f,g*f,b*f].map(v=>Math.pow(v,0.8))}
+
+function synth(){
+ const v={};for(const k of FIELDS)v[k]=parseFloat($(k).value);v.mat=$('mat').value;
+ const bad=[];
+ for(const k of FIELDS)if(!isFinite(v[k]))bad.push('Every field needs a number.');
+ if(!bad.length){
+  if(v.a<=0||v.L<=0||v.fl<=0)bad.push('Radius, cavity length and focal length must be positive.');
+  if(v.lam<200||v.lam>3000)bad.push('Wavelength should be between 200 and 3000 nm.');
+  if(v.V0<=0||v.V0>1)bad.push('V₀ must be between 0 and 1.');
+  if(v.Pw<0||v.lw<0||v.G<0)bad.push('Power, linewidth and gain cannot be negative.');
+  if(!(v.Tmin<v.Tmax))bad.push('Temperature minimum must be below the maximum.');
+  else if(v.Tref<v.Tmin||v.Tref>v.Tmax)bad.push('Reference temperature must lie between the minimum and maximum.');
+ }
+ $('err').textContent=[...new Set(bad)].join(' ');
+ if(bad.length)return false;
+ const m=MAT[v.mat];v.n0=m.n(v.lam);v.dndt=m.dndt(v.lam);v.alpha=m.alpha;v.R=m.R(v.n0);v.mname=m.name;v.src=m.src;v.spec=m.spec;v.sRange=m.sRange(v.lam);v.sNote=m.sNote;
+ S=v;
+ S.F=4*v.R/((1-v.R)**2);
+ S.opd=2*v.n0*v.L*1e-3;
+ S.gam=Math.exp(-((Math.PI*S.opd*v.lw*1e-12/((v.lam*1e-9)**2))**2)/(4*Math.LN2));
+ S.k=v.V0*S.gam;
+ S.Ib=1/Math.sqrt(1+S.F);
+ S.Imax=S.Ib+S.k*(1-S.Ib);
+ S.resp=0.8*v.lam/1239.84;
+ const d1=v.dndt*(v.Tmin-v.Tref),d2=v.dndt*(v.Tmax-v.Tref);
+ S.dmin=Math.min(d1,d2);S.dmax=Math.max(d1,d2);
+ const sl=$('dn');sl.min=S.dmin;sl.max=S.dmax;sl.value=0;dn=0;
+ const tAt=d=>v.Tref+d/v.dndt;
+ $('eL').textContent=`${fx(S.dmin)} (${tAt(S.dmin).toFixed(1)} °C)`;
+ $('eM').textContent=`0 (${v.Tref} °C)`;
+ $('eR').textContent=`${fx(S.dmax)} (${tAt(S.dmax).toFixed(1)} °C)`;
+ try{const o={mat:v.mat};for(const k of FIELDS)o[k]=v[k];localStorage.setItem('fpi-sensor2',JSON.stringify(o))}catch(e){}
+ quick();render();return true}
+
+function fx(x){if(x===0)return '0';const s=x.toExponential(3);return (x>0?'+':'')+s}
+function sgn(x,d){return (x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(d)}
+
+// instant readouts — run synchronously on every slider movement
+function quick(){
+ const n=S.n0+dn,dT=dn/S.dndt,dl=S.lam*1e3*((n*(1+S.alpha*dT))/S.n0-1); // pm, index change + cavity expansion
+ $('o_dl').textContent=`${sgn(dl,Math.abs(dl)<10?3:1)} pm`;
+ $('o_dT').textContent=`${sgn(dT,2)} °C`;
+ $('o_now').textContent=`Δn = ${fx(dn)}   n = ${n.toFixed(7)}   T = ${(S.Tref+dT).toFixed(2)} °C`;
+ $('ttag').textContent=`T = ${(S.Tref+dT).toFixed(2)} °C`}
+
+// displayed intensity (0..1) for phase δ
+function Idisp(sd2){const Ia=1/(1+S.F*sd2);return (S.Ib+S.k*(Ia-S.Ib))/S.Imax}
+
+const scr=$('scr'),ctx=scr.getContext('2d');const N=scr.width,H=N/2;
+const img=ctx.createImageData(N,N);const OS=4,MAXR=Math.ceil(H*Math.SQRT2)+2;
+const AP=H/1.1; // diaphragm edge in pixels
+function phaseK(){const dT=dn/S.dndt;return 4*Math.PI*(S.n0+dn)*S.L*1e-3*(1+S.alpha*dT)/(S.lam*1e-9)}
+function drawScreen(mono){
+ const k=phaseK(),mmPerPx=S.a/AP,len=MAXR*OS,t=new Float32Array(len);
+ for(let i=0;i<len;i++){const r0=i/OS;let s=0;
+  for(let j=0;j<8;j++){const r=Math.max(0,r0-0.5+(j+0.5)/8),c=Math.cos(Math.atan(r*mmPerPx/S.fl)),sd=Math.sin(k*c/2);s+=Idisp(sd*sd)}
+  t[i]=s/8}
+ const col=mono?[1,1,1]:wlRGB(S.lam),D=img.data;
+ for(let y=0;y<N;y++){const dy=y-H+0.5;for(let x=0;x<N;x++){const dx=x-H+0.5,r=Math.sqrt(dx*dx+dy*dy),o=(y*N+x)*4;
+  let v=r<=AP?t[Math.min((r*OS)|0,len-1)]:0;
+  if(Math.abs(r-AP)<1.2)v=0.35;
+  D[o]=v*col[0]*255;D[o+1]=v*col[1]*255;D[o+2]=v*col[2]*255;D[o+3]=255}}
+ ctx.putImageData(img,0,0);
+ const ir=S.lam<380||S.lam>780;
+ $('fov').textContent=`diaphragm Ø ${(2*S.a).toFixed(2)} mm · ${S.lam} nm${ir&&!mono?' (invisible, false colour)':''}`}
+
+const pc=$('prof'),px=pc.getContext('2d');
+function drawProfile(){
+ if(!S)return;const W=pc.clientWidth,Hh=pc.clientHeight,dpr=window.devicePixelRatio||1;
+ pc.width=W*dpr;pc.height=Hh*dpr;px.setTransform(dpr,0,0,dpr,0,0);px.clearRect(0,0,W,Hh);
+ const ink=getComputedStyle(document.body).color;
+ const L=40,Rm=10,T=10,Bm=28,iw=W-L-Rm,ih=Hh-T-Bm;
+ px.strokeStyle='rgba(128,128,128,.35)';px.lineWidth=1;px.font='12px "JetBrains Mono",monospace';px.fillStyle=ink;
+ for(const v of [0,0.5,1]){const yy=T+ih*(1-v);px.beginPath();px.moveTo(L,yy);px.lineTo(L+iw,yy);px.stroke();px.fillText(v.toFixed(1),6,yy+4)}
+ const ticks=W<520?3:5;for(let i=0;i<=ticks;i++){const xx=L+iw*i/ticks;px.fillText((S.a*i/ticks).toFixed(2),xx-(i===ticks?32:i?14:0),Hh-8)}
+ px.fillText('ρ (mm)',L+iw/2-20,Hh-8);
+ const k=phaseK(),c=wlRGB(S.lam);px.strokeStyle=`rgb(${c.map(v=>v*230|0)})`;px.lineWidth=1.8;px.beginPath();
+ const Sn=Math.max(1200,iw*4);for(let i=0;i<=Sn;i++){const rho=S.a*i/Sn,cc=Math.cos(Math.atan(rho/S.fl)),sd=Math.sin(k*cc/2),I=Idisp(sd*sd);
+  const xx=L+iw*i/Sn,yy=T+ih*(1-I);i?px.lineTo(xx,yy):px.moveTo(xx,yy)}px.stroke()}
+
+function readouts(){
+ const lam=S.lam*1e-9,n=S.n0+dn,nd=n*S.L*1e-3*(1+S.alpha*dn/S.dndt),fin=Math.PI*Math.sqrt(S.R)/(1-S.R);
+ const fsr=lam*lam/(2*nd),fsrHz=299792458/(2*nd),m0=2*nd/lam;
+ const rows=[['Coefficient of finesse F',S.F.toPrecision(4)],['Finesse 𝓕 = π√R/(1−R)',fin.toFixed(2)],
+  ['Free spectral range',`${(fsr*1e12).toPrecision(4)} pm`],['FSR in frequency',`${(fsrHz/1e9).toPrecision(4)} GHz`],
+  ['Smallest resolvable Δλ',`${(fsr/fin*1e12).toPrecision(3)} pm`],['Resolving power λ/Δλ',(m0*fin).toExponential(2)],
+  ['Order at centre m₀ = 2nL/λ',m0.toFixed(3)],
+  ['Δn for one fringe = λ/(2L)',(lam/(2*S.L*1e-3)).toExponential(3)],
+  ['Fringes passed, 2LΔn/λ',(2*S.L*1e-3*dn/lam).toFixed(3)]];
+ $('ro').innerHTML=rows.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('');
+ let h='',m=Math.floor(m0);for(let p=1;p<=6;p++,m--){const c=m*lam/(2*nd);if(c<=0)break;const th=Math.acos(Math.min(1,c)),rho=S.fl*Math.tan(th);
+  h+=`<tr><td>${p}</td><td>${m}</td><td>${rho.toFixed(3)} mm${rho>S.a?' (outside diaphragm)':''}</td><td>${(th*180/Math.PI).toFixed(3)}°</td></tr>`}
+ $('rings').innerHTML=h;
+ // sensor
+ const sens=S.lam*1e3*(S.dndt/S.n0+S.alpha); // pm/°C
+ const Imin=(S.Ib+S.k*(1/(1+S.F)-S.Ib))/S.Imax,Veff=(1-Imin)/(1+Imin);
+ const k=phaseK(),sd=Math.sin(k/2),Ic=Idisp(sd*sd);
+ const iph=S.resp*S.Pw*Ic; // µA
+ const swing=S.resp*S.Pw*(1-Imin)*S.G; // mV  (µA × kΩ = mV)
+ const span=S.dmax-S.dmin,dlspan=Math.abs(sens)*(span/Math.abs(S.dndt));
+ const s2=[['Temperature sensitivity Δλ/ΔT',`${sens.toPrecision(4)} pm/°C`],
+  ['Cavity material',S.mname],
+  ['Refractive index n at λ, T_ref',S.n0.toFixed(5)],
+  ['Thermo-optic coefficient dn/dT',S.dndt.toExponential(3)+' /°C'],
+  ['Thermal expansion α',S.alpha?S.alpha.toExponential(2)+' /°C':'included in dn/dT'],
+  ['Face reflectivity R',S.R.toFixed(4)],
+  ['Δn over full range',span.toExponential(3)],
+  ['Δλ over full range',`${dlspan.toPrecision(4)} pm`],
+  ['↳ from index change, λ·(dn/dT)/n',`${(S.lam*1e3*S.dndt/S.n0).toPrecision(4)} pm/°C (${(100*S.dndt/S.n0/(S.dndt/S.n0+S.alpha)).toFixed(0)}%)`],
+  ['↳ from expansion, λ·α',S.alpha?`${(S.lam*1e3*S.alpha).toPrecision(3)} pm/°C (${(100*S.alpha/(S.dndt/S.n0+S.alpha)).toFixed(0)}%)`:'included above'],
+  ['Sensitivity range ('+S.sNote+')',`${S.sRange[0].toPrecision(3)}–${S.sRange[1].toPrecision(3)} pm/°C`],
+  ['Unambiguous range FSR/|S|',`${(lam*lam/(2*S.n0*S.L*1e-3)*1e12/Math.abs(sens)).toPrecision(4)} °C`],
+  ['Optical path difference 2nL',`${(S.opd*1e3).toPrecision(4)} mm`],
+  ['Laser coherence length λ²/Δλ',S.lw>0?`${(lam*lam/(S.lw*1e-12)*1e3).toPrecision(3)} mm`:'∞'],
+  ['Linewidth contrast factor γ',S.gam.toFixed(4)],
+  ['Effective fringe visibility',Veff.toFixed(4)],
+  ['Photodiode responsivity',`${S.resp.toFixed(3)} A/W`],
+  ['Photocurrent at centre (now)',`${iph.toFixed(3)} µA`],
+  ['TIA output at centre (now)',`${(iph*S.G).toFixed(2)} mV`],
+  ['TIA fringe swing (peak–valley)',`${swing.toFixed(2)} mV`]];
+ const fsr0=lam*lam/(2*S.n0*S.L*1e-3)*1e12,trange=S.Tmax-S.Tmin,unamb=fsr0/Math.abs(sens);
+ const w=$('rwarn');if(trange>unamb){const Lmax=lam*lam/(2*S.n0*Math.abs(sens)*1e-12*trange)*1e3;
+  w.hidden=false;w.textContent=`Warning: the temperature range (${trange.toFixed(0)} °C) is wider than the unambiguous range (${unamb.toFixed(0)} °C). Over the range the pattern moves ${(dlspan/fsr0).toFixed(2)} fringe spacings, so two temperatures can give the same reading. Use a cavity length of ${Lmax.toPrecision(3)} mm or less.`}else w.hidden=true;
+ drawSpec();
+ $('msrc').textContent='Material data: '+S.src;$('sens').innerHTML=s2.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}
+
+const KN={m:'published',d:'derived',e:'assumption',u:'user input'};
+function drawSpec(){
+ $('specH').textContent='Material specifications: '+S.mname;
+ $('specT').innerHTML=S.spec.map(r=>`<tr><td>${r[0]}<br><span class="tagk ${r[4]}" style="margin-left:0">${KN[r[4]]}</span></td><td>${r[1](S)}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('');
+ const sens=S.lam*1e3*(S.dndt/S.n0+S.alpha);
+ $('specS').innerHTML=`<b>Sensitivity at ${S.lam} nm:</b> S = λ(dn/dT / n + α) = ${sens.toPrecision(4)} pm/°C (range ${S.sRange[0].toPrecision(3)}–${S.sRange[1].toPrecision(3)} pm/°C for ${S.sNote}). Common assumptions: linear coefficients taken at 20–25 °C, constant pressure, free expansion with no mounting stress, normal incidence. Calibrate the finished sensor against a reference thermometer to remove them.`}
+
+let pending=false;
+function render(){if(pending||!S)return;pending=true;requestAnimationFrame(()=>{pending=false;
+ const c=wlRGB(S.lam);document.documentElement.style.setProperty('--acc',S.lam<380||S.lam>780?'#ff3b1f':`rgb(${c.map(v=>v*235|0)})`);
+ drawScreen($('mono').checked);drawProfile();readouts()})}
+
+$('spec').addEventListener('submit',e=>{e.preventDefault();stop();synth()});
+$('dn').addEventListener('input',e=>{dn=parseFloat(e.target.value);quick();render()});
+$('mono').addEventListener('change',render);
+$('toref').onclick=()=>{stop();dn=0;$('dn').value=0;quick();render()};
+
+let sweeping=false,dir=1;const sb=$('sweep');
+function stop(){sweeping=false;sb.classList.remove('on');sb.textContent='▶ Sweep temperature range'}
+function step(){if(!sweeping||!S)return;const st=(S.dmax-S.dmin)/400;dn+=dir*st;
+ if(dn>=S.dmax){dn=S.dmax;dir=-1}else if(dn<=S.dmin){dn=S.dmin;dir=1}
+ $('dn').value=dn;quick();render();requestAnimationFrame(step)}
+sb.onclick=()=>{if(sweeping){stop();return}sweeping=true;sb.classList.add('on');sb.textContent='❚❚ Stop sweep';step()};
+
+const ro=new ResizeObserver(()=>drawProfile());ro.observe(pc);
+synth();
+}
+</script>
+</body>
+</html>
