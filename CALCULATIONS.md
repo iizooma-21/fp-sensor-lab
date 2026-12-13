@@ -207,3 +207,14 @@ A viewing lens (plano-convex, f = 100–500 mm) is listed when its AR-coating ba
 laser wavelength; laser-line (V-coat) lenses are listed when the laser is within 1 % of one of
 their design lines. The focal-length filter defaults to the viewing-lens focal length chosen in
 the Sensor Lab (±2 %).
+
+---
+
+## Known limitation: bandpass-filter cavity lengths
+
+Catalogue cavity lengths are the filters' **substrate thicknesses** (2–7.9 mm). That is correct
+for the uncoated glass windows (the whole window is the etalon), but the Fabry–Pérot cavity
+of a thin-film bandpass filter (the composites) is its micron-scale spacer layer. With mm-scale
+lengths the composite designs fail the one-FSR check even over ~1–2 °C. Use **Custom
+parameters** with a shorter cavity (e.g. 0.5 mm, as in the material-specification worked
+example) until real spacer thicknesses are added.
