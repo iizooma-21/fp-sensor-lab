@@ -27,7 +27,7 @@ from core.databases import (
     matching_bpf_products, matching_laser_products,
     matching_lens_products,
 )
-from core import visualization
+from core import measurement, visualization
 from core.experiment import ExperimentSettings, add_design_columns, run_experiment
 from core.sweeps import (design_row, elasticities, numeric_params,
                           param_values, sample_designs, sweep_2d, sweep_parameter)
@@ -364,7 +364,9 @@ if _clicked:
 if ss.synth_error:
     for _e in ss.synth_error:
         st.error(_e)
-elif _clicked and ss.synthesized:
+elif ss.synthesized:
+    # shown on every rerun (not only right after the click) so the page layout above the result
+    # tabs stays the same and the selected tab is kept
     _c = model.fsr_check(ss.synth_p, ss.synth_xlo, ss.synth_xhi)
     st.success(
         f"Synthesized. The temperature range is within one FSR: \u0394\u03bb = {_c['dl_pm']:.4g} pm over the "
@@ -483,12 +485,15 @@ st.write("")
 # ===========================================================================
 # TABS
 # ===========================================================================
-tab_cal, tab_par, tab_vis, tab_mkt = st.tabs([
+import inspect as _inspect
+_tab_kw = {"key": "result_tabs"} if "key" in _inspect.signature(st.tabs).parameters else {}
+tab_cal, tab_par, tab_vis, tab_meas, tab_mkt = st.tabs([
     "\U0001f4ca Calibration & Statistics",
     "\U0001f9ea Parameter Study",
     "\U0001f308 Visualization",
+    "\U0001f321\ufe0f Temperature Measurement",
     "\U0001f3ea Market Validation",
-])
+], **_tab_kw)
 
 # ---------------------------------------------------------------------------
 # TAB 1 · Calibration & Statistics
@@ -790,7 +795,145 @@ with tab_vis:
 
 
 # ---------------------------------------------------------------------------
-# TAB 4 · Market Validation
+# TAB 4 · Temperature Measurement (trained model from the standalone sensor app)
+# ---------------------------------------------------------------------------
+with tab_meas:
+    st.caption(
+        "Upload a fringe image from the sensor and get the temperature change \u0394T. A neural network "
+        "(radial-profile model) reads the wavelength shift \u0394\u03bb as a fraction of one FSR, and the sensor "
+        "physics converts it to \u0394T. \u03bb and f are taken from your synthesized sensor and can be edited."
+    )
+    if not measurement.torch_available():
+        st.error("PyTorch is not installed on this server, so the temperature model cannot run. "
+                 "Install the packages in requirements.txt (CPU build of torch).")
+    else:
+        _sv   = (ss.synth_vis or {}).get("values", {})
+        _nonce = ss.get("vis_nonce", 0)
+        _mis  = measurement.design_mismatch(ss.synth_p, _sv.get("a"), _sv.get("L"))
+        if _mis:
+            st.warning(
+                "The model was trained for one sensor design: fused silica, 2 mm cavity, 12.5 mm aperture, "
+                "reference at 25 \u00b0C. Your synthesized sensor differs (" + "; ".join(_mis) + "), so readings "
+                "for images from that sensor are not reliable. Images from the trained design still work."
+            )
+        else:
+            st.success("Your synthesized sensor matches the design the model was trained on "
+                       "(fused silica, 2 mm cavity, 12.5 mm aperture).")
+
+        src = st.radio("Image source", ["Upload my image", "Example from the test set"],
+                       horizontal=True, key="meas_src")
+        _warn_in = []
+        cur = ref = None
+        _true = None
+        if src == "Example from the test set":
+            _smp = measurement.samples()
+            _lbl = {f"Sample {q['id']}  \u00b7  \u03bb = {q['wavelength_nm']:g} nm, f = {q['focal_length_mm']:g} mm": q
+                    for q in _smp}
+            _pick = _lbl[st.selectbox("Example (held-out test image with a known answer)", list(_lbl),
+                                      key="meas_sample")]
+            lam_m, f_m = float(_pick["wavelength_nm"]), float(_pick["focal_length_mm"])
+            st.caption(f"\u03bb and f are those of this example: {lam_m:g} nm, {f_m:g} mm.")
+            _use_ref = st.checkbox("Use its reference image", value=False, key="meas_sample_ref",
+                                   help="Without a reference the app renders an ideal 25 \u00b0C reference itself.")
+            cur = measurement.decode_image(measurement.sample_bytes(_pick["current"]), "image", _warn_in)
+            if _use_ref:
+                ref = measurement.decode_image(measurement.sample_bytes(_pick["reference"]), "reference", _warn_in)
+            _true = float(_pick["true_dT_C"])
+        else:
+            m1, m2 = st.columns(2)
+            lam_m = m1.number_input(
+                "Laser wavelength \u03bb [nm]", min_value=measurement.LAMBDA_RANGE_NM[0],
+                max_value=measurement.LAMBDA_RANGE_NM[1],
+                value=float(min(max(_sv.get("lam", 1064.0), 375.0), 1550.0)), step=1.0, format="%g",
+                key=f"meas_lam_{_nonce}", help="Model range 375\u20131550 nm. Pre-filled from Synthesize.")
+            f_m = m2.number_input(
+                "Viewing lens focal length f [mm]", min_value=measurement.FOCAL_RANGE_MM[0],
+                max_value=measurement.FOCAL_RANGE_MM[1],
+                value=float(min(max(_sv.get("fl", 200.0), 100.0), 501.8)), step=1.0, format="%g",
+                key=f"meas_f_{_nonce}", help="Model range 100\u2013501.8 mm. Pre-filled from Synthesize.")
+            _types = ["png", "jpg", "jpeg", "tif", "tiff", "bmp", "npy"]
+            up_cur = st.file_uploader("Fringe image (current)", type=_types, key="meas_cur",
+                                      help="Grayscale, square, with the 12.5 mm field circle filling the frame. "
+                                           "Other square sizes are resized to 256\u00d7256.")
+            _has_ref = st.checkbox("I have a reference image (same setup at 25 \u00b0C)", key="meas_has_ref")
+            up_ref = st.file_uploader("Reference image", type=_types, key="meas_ref") if _has_ref else None
+            try:
+                if up_cur is not None:
+                    cur = measurement.decode_image(up_cur.getvalue(), "image", _warn_in)
+                if up_ref is not None:
+                    ref = measurement.decode_image(up_ref.getvalue(), "reference", _warn_in)
+            except measurement.InputError as e:
+                st.error(str(e))
+                cur = None
+
+        _rings = float(measurement._fpi().rings_across_field(lam_m, f_m))
+        _wlo, _whi = measurement.window_C(lam_m)
+        st.caption(f"{_rings:.1f} rings fit in the field at these settings"
+                   + (" (below 2: readings are low confidence; a shorter f gives more rings)" if _rings < 2 else "")
+                   + f". Measurable window at {lam_m:g} nm: {_wlo:.2f} to {_whi:.2f} \u00b0C (one FSR around 25 \u00b0C).")
+
+        if st.button("Measure temperature", type="primary", disabled=cur is None, key="meas_go"):
+            try:
+                with st.spinner("Measuring\u2026"):
+                    ss.meas_result = measurement.measure(cur, lam_m, f_m, ref=ref, warnings=_warn_in)
+                ss.meas_result["true_dT_C"] = _true
+                ss.meas_images = (cur, ref if ref is not None else measurement.render_reference(lam_m, f_m),
+                                  ref is None)
+            except measurement.InputError as e:
+                ss.meas_result = None
+                st.error(str(e))
+
+        r = ss.get("meas_result")
+        if r:
+            if r["low_confidence"]:
+                badge = ("Low confidence", "k-delta-dn")
+            elif r["near_window_edge"]:
+                badge = ("Near window edge", "k-delta-dn")
+            else:
+                badge = ("High confidence", "k-delta-up")
+            cards = [
+                branding.kpi("Temperature change \u0394T", f"{r['dT_C']:+.3f}", "\u00b0C",
+                             f"from 25 \u00b0C \u00b7 {badge[0]}"),
+                branding.kpi("Temperature T", f"{r['T_C']:.3f}", "\u00b0C", "T_ref + \u0394T"),
+                branding.kpi("Wavelength shift \u0394\u03bb", f"{r['dlambda_pm']:+.3f}", "pm",
+                             f"{r['dlambda_over_fsr']:+.3f} of one FSR"),
+                branding.kpi("Measurable window", f"{r['window_Tmin_C']:.2f} \u2013 {r['window_Tmax_C']:.2f}",
+                             "\u00b0C", f"FSR = {r['fsr_pm']:.3g} pm"),
+            ]
+            st.markdown(branding.kpi_grid(cards), unsafe_allow_html=True)
+            st.markdown(f'<span class="{badge[1]}" style="font-weight:600">\u25cf {badge[0]}</span> '
+                        f"&nbsp;\u00b7&nbsp; {r['rings_across_field']:.1f} rings across the field "
+                        f"&nbsp;\u00b7&nbsp; {'two-image' if r['mode'] == 'two_image' else 'single-image (rendered reference)'} model",
+                        unsafe_allow_html=True)
+            if r.get("true_dT_C") is not None:
+                st.info(f"True \u0394T of this example: {r['true_dT_C']:+.3f} \u00b0C \u2014 error "
+                        f"{r['dT_C'] - r['true_dT_C']:+.3f} \u00b0C.")
+            for w in r["warnings"]:
+                st.warning(w)
+
+            # Reading inside the user's own synthesized range (whole-FSR shift), when it applies
+            if ss.synthesized and not _mis:
+                _u = measurement.unwrap_to_range(r, float(ss.synth_xlo), float(ss.synth_xhi))
+                if _u and _u["moved"]:
+                    st.info(f"Inside your synthesized range {ss.synth_xlo:g}\u2013{ss.synth_xhi:g} \u00b0C the same "
+                            f"fringe pattern reads \u0394T = {_u['dT_C']:+.3f} \u00b0C (T = {_u['T_C']:.3f} \u00b0C).")
+
+            ic1, ic2, _ic3 = st.columns(3)
+            _c, _r, _rendered = ss.meas_images
+            ic1.image(measurement.to_png(_c), caption="Current image (contrast stretched)", use_container_width=True)
+            ic2.image(measurement.to_png(_r), use_container_width=True,
+                      caption="Reference: " + ("rendered ideal 25 \u00b0C" if _rendered else "uploaded"))
+            with st.expander("All outputs"):
+                st.json({k: v for k, v in r.items() if k != "warnings"})
+            help_ui.how_to_read(
+                "The model only resolves the shift within one FSR around 25 \u00b0C, so \u0394T is reported inside the "
+                "measurable window. <b>Low confidence</b>: fewer than 2 rings in the field, the reading can be off by a "
+                "whole window. <b>Near window edge</b>: +FSR/2 and \u2212FSR/2 look alike; the other reading is in the warning."
+            )
+
+
+# ---------------------------------------------------------------------------
+# TAB 5 · Market Validation
 # ---------------------------------------------------------------------------
 with tab_mkt:
     st.markdown(

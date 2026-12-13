@@ -218,3 +218,23 @@ of a thin-film bandpass filter (the composites) is its micron-scale spacer layer
 lengths the composite designs fail the one-FSR check even over ~1–2 °C. Use **Custom
 parameters** with a shorter cavity (e.g. 0.5 mm, as in the material-specification worked
 example) until real spacer thicknesses are added.
+
+---
+
+## 15. Temperature Measurement (trained model)
+
+The **Temperature Measurement** tab runs the radial-profile network from the standalone sensor app
+(`ml/fpi/`, weights in `ml/models/`, copied unchanged). Steps: ring-centre estimate → field
+normalisation → radial profiles → network output `y = Δλ/FSR` (clipped to ±0.5) → physics:
+
+```
+FSR = λ² / (2 n L),   Δλ = y · FSR
+ΔT  = root of  Δλ = λ[(n + dn/dT·ΔT)(1 + αΔT)/n − 1]      (fused silica, L = 2 mm, T_ref = 25 °C)
+T   = 25 °C + ΔT,     window = 25 °C ± (FSR/2 in °C)
+```
+
+Flags: **low confidence** when fewer than 2 rings fit in the 12.5 mm field
+(`rings = 2nL(1 − cos(arctan(12.5/f)))/λ`); **near window edge** when |y| > 0.45 (the other
+reading, at y ∓ 1, is shown). Without a reference image the ideal 25 °C reference is rendered
+from λ and f. When the synthesized sensor matches the trained design, the reading is also moved
+by whole FSRs into the synthesized range T_min–T_max.
