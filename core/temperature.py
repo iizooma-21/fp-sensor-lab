@@ -41,8 +41,8 @@ from __future__ import annotations
 import numpy as np
 
 from .base import Constraint, KB, Param, Q_E, SensorModel, T_REF, kelvin
-from .databases import (TEMP_MATERIALS, CUSTOM_MATERIAL_KEY, material_optics,
-                        sensitivity_range_pm)
+from .databases import (BPF_REVERSIBLE_MAX_C, TEMP_MATERIALS, CUSTOM_MATERIAL_KEY, is_composite,
+                        material_optics, material_products, sensitivity_range_pm)
 
 _MKEYS = list(TEMP_MATERIALS.keys())
 _ALL_CHOICES = _MKEYS + [CUSTOM_MATERIAL_KEY]
@@ -96,7 +96,7 @@ class FabryPerotTemperature(SensorModel):
                   help="Aperture radius; sets the field of view and the mechanical resonance."),
             Param("h_um",  "Diaphragm thickness h",      "µm",  3300.0, 100.0, 20000.0, log=True,
                   help="Structural thickness for the resonance calculation."),
-            Param("l0_um", "Cavity length L₀",      "µm",  3300.0,  10.0, 20000.0, log=True,
+            Param("l0_um", "Cavity length L₀",      "µm",  3300.0,  0.05, 20000.0, log=True,
                   help="Longer cavity → smaller wavelength noise floor but smaller FSR."),
             # --- Readout ---
             Param("lam_nm",   "Laser wavelength λ",         "nm",    633.0,  310.0, 1700.0, group="Readout",
@@ -142,7 +142,7 @@ class FabryPerotTemperature(SensorModel):
             )
         if mk not in TEMP_MATERIALS:
             mk = _MKEYS[0]
-        return material_optics(mk, float(p["lam_nm"]))
+        return material_optics(mk, float(p["lam_nm"]), float(p.get("l0_um", 0.0)) or None)
 
     def _sensitivity_pm_per_C(self, p) -> float:
         """Wavelength sensitivity dlambda/dT  [pm/degC]."""
@@ -246,19 +246,49 @@ class FabryPerotTemperature(SensorModel):
         if mk in TEMP_MATERIALS:
             lo, hi = sensitivity_range_pm(mk, p["lam_nm"])
             out["Sensitivity range (input uncertainty)"] = (f"{lo:.3g}–{hi:.3g}", "pm/°C", "")
+            out["Material hysteresis (literature bound)"] = (
+                TEMP_MATERIALS[mk]["hyst_pct_fs"], "% FS", "used as the calibration default")
         return out
 
-    def fsr_check(self, p, xlo, xhi) -> dict:
-        """Is the full temperature range inside one FSR?"""
+    def fsr_check(self, p, xlo, xhi, t_ref=None) -> dict:
+        """Is the full temperature range inside one FSR?  Also returns the quantitative
+        limits used to guide the user when it is not:
+
+          L_max   = lambda^2 / (2 n S dT_span)         longest cavity for this span
+          dT_max  = FSR / S                            widest span for this cavity
+          FBW_max = dT_max / T_ref[K]                  fractional bandwidth about T_ref
+          window  = T_ref -/+ the part of dT_max on each side, in proportion to the
+                    requested span below / above T_ref
+          combos  = catalogue (radius, cavity) pairs of this material with L <= L_max
+        """
         S    = abs(self._sensitivity_pm_per_C(p))
         span = abs(xhi - xlo)
         dl   = S * span
         fsr  = self.fsr_pm(p)
         n    = self._mat(p)["n"]
+        lam  = float(p["lam_nm"])
         # longest cavity that keeps the span inside one FSR:  lambda^2/(2 n S span)
-        lmax_mm = (p["lam_nm"] ** 2 / (2.0 * n * (dl / 1000.0)) * 1e-6) if dl > 0 else float("inf")
+        lmax_mm = (lam ** 2 / (2.0 * n * (dl / 1000.0)) * 1e-6) if dl > 0 else float("inf")
+        unamb   = self.unambiguous_range_C(p)
+        t_ref   = float(xlo + xhi) / 2.0 if t_ref is None else float(t_ref)
+        t_ref_k = t_ref + 273.15
+        below   = (t_ref - xlo) / span if span > 0 else 0.5
+        win     = (t_ref - below * unamb, t_ref + (1.0 - below) * unamb)
+        combos  = []
+        mk = p.get("material")
+        if mk in TEMP_MATERIALS:
+            seen = set()
+            for q in material_products(mk, None, lam):
+                key = (round(q["radius_um"] / 1000.0, 4), float(f"{q['cavity_length_um'] / 1000.0:.6g}"))
+                if key[1] <= lmax_mm and key not in seen:
+                    seen.add(key)
+                    combos.append(key)
+            combos.sort()
         return dict(ok=dl < fsr, dl_pm=dl, fsr_pm=fsr, fringes=dl / fsr,
-                    unamb_C=self.unambiguous_range_C(p), lmax_mm=lmax_mm)
+                    unamb_C=unamb, lmax_mm=lmax_mm, span_C=span, S_pm=S, n=n,
+                    t_ref=t_ref, window_C=win,
+                    fbw_req=span / t_ref_k, fbw_max=unamb / t_ref_k,
+                    combos=combos)
 
     def warnings(self, p, xlo, xhi):
         out = []
@@ -267,6 +297,13 @@ class FabryPerotTemperature(SensorModel):
                 f"Effective fringe visibility is {self.visibility(p):.2f} (< 0.3): low fringe contrast reduces "
                 "tracking accuracy. Uncoated glass faces (R ≈ 3.5 %) give weak fringes; a higher face "
                 "reflectivity, better alignment (V₀) or a narrower laser linewidth increases it."
+            )
+        if is_composite(p.get("material", "")) and (xhi > 100.0 or xlo < -50.0):
+            out.append(
+                f"The range {xlo:g}–{xhi:g} °C leaves the bandpass filters' rated operating range "
+                "(−50 to +100 °C, Newport)."
+                + (f" Above ~{BPF_REVERSIBLE_MAX_C:g} °C thin-film coatings anneal and shift irreversibly, "
+                   "which appears as hysteresis." if xhi > BPF_REVERSIBLE_MAX_C else "")
             )
         chk = self.fsr_check(p, xlo, xhi)
         if not chk["ok"]:

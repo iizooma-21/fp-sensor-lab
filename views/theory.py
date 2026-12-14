@@ -96,11 +96,16 @@ with tabs[0]:
 
     st.subheader("Material Properties for Temperature Sensing")
     st.markdown(
-        "The four cavity materials and their built-in values (from the project document \u201cFPI Sensor Lab: Cavity Material Specifications\u201d). "
+        "The built-in cavity materials and their values. Fused silica and Borofloat 33 come from the project "
+        "document \u201cFPI Sensor Lab: Cavity Material Specifications\u201d; the composites are thin-film "
+        "bandpass filters described by an effective index n_eff (n_eff = 1.45 and 2.05 from the Andover "
+        "catalogue; 1.47, 1.50, 1.55, 1.79 and 2.00 from the Newport effective-index sheet). "
         "\\(n\\) is the refractive index, \\(dn/dT\\) the thermo-optic coefficient, "
         "\\(\\alpha\\) the linear thermal-expansion coefficient and \\(R\\) the face reflectivity. "
         "Fused silica and Borofloat 33 use a Sellmeier index, so n depends on the laser wavelength; the composites "
-        "use an effective dn/dT that reproduces Newport\u2019s 0.015 nm/\u00b0C shift at any wavelength."
+        "use an effective dn/dT that reproduces the catalogue 0.015 nm/\u00b0C shift at any wavelength. "
+        "For the Newport composites R is the equivalent single-cavity reflectivity of the filter nearest the "
+        "wavelength (shown here at 1550 nm, i.e. the longest-wavelength filter of the group)."
     )
     from core.databases import TEMP_MATERIALS, material_optics
     rows_m = []
@@ -113,10 +118,28 @@ with tabs[0]:
             "α [×10⁻⁶ /°C]": (f"{o['alpha']*1e6:.2f}" if o["alpha"] else "included in dn/dT"),
             "R": f"{o['R']:.4f}",
             "S at 1550 nm [pm/°C]": f"{1550e3*(o['dn_dT']/o['n']+o['alpha']):.2f}",
+            "Hysteresis [% FS]": f"\u2264 {mp['hyst_pct_fs']:g}",
             "Basis": mp["basis"],
         })
     import pandas as pd
     st.dataframe(pd.DataFrame(rows_m), hide_index=True, use_container_width=True)
+
+    st.subheader("Composite Cavities (Thin-Film Bandpass Filters)")
+    st.markdown(
+        "A thin-film bandpass filter is itself a Fabry\u2013P\u00e9rot cavity: a spacer layer between two "
+        "dielectric mirror stacks. For the Newport filters the cavity is that spacer, of optical thickness "
+        "\\(m\\lambda_0/2\\) with order \\(m = 1\\), so its physical length is"
+    )
+    st.latex(r"L_0 = \frac{m\,\lambda_0}{2\,n_{\mathrm{eff}}},\qquad \mathrm{FSR}\approx\frac{\lambda_0}{m},\qquad "
+             r"\mathcal{F} = \frac{\mathrm{FSR}}{\mathrm{FWHM}},\qquad "
+             r"\sqrt{R} = \frac{\sqrt{\pi^2 + 4\mathcal{F}^2}-\pi}{2\mathcal{F}}")
+    st.markdown(
+        "Newport does not publish the mirror reflectivity; the equation above gives the *equivalent* R that "
+        "reproduces each filter's FWHM. The temperature response uses Newport's centre-wavelength shift "
+        "\\(k = d\\lambda_0/dT\\) = 0.01\u20130.02 nm/\u00b0C (0.015 nm/\u00b0C used): "
+        "\\(dn/dT_{\\mathrm{eff}} = n_{\\mathrm{eff}}k/\\lambda\\), \\(\\alpha = 0\\), so \\(S = k\\). "
+        "The laser has to sit inside the filter passband (|\u03bb \u2212 CWL| \u2264 FWHM/2 + CWL tolerance)."
+    )
 
 
 # ===========================================================================
@@ -267,33 +290,141 @@ with tabs[2]:
 # TAB 4 · Assumptions
 # ===========================================================================
 with tabs[3]:
-    st.subheader("Assumptions and Limits of the Model")
+    from core.databases import (BPF_SHIFT_NM_PER_C, HYST_BOUND_PCT_FS, LASER_LINE_TOL, LENS_EFL_TOL,
+                                BPF_REVERSIBLE_MAX_C)
+    st.subheader("Assumptions Implemented in This Project")
+    st.caption("Every simplification the Sensor Lab, the Visualization tab, the Temperature Measurement tab and "
+               "the Market Validation tab rely on, grouped by topic.")
+
+    st.markdown("#### 1. Sensor physics")
     st.markdown(
-        "- The interferometric response model is a **first-order analytical model** for design "
-        "exploration and teaching. It captures the dominant physics and trade-offs but not every "
-        "second-order effect.\n"
-        "- **Material constants** are typical literature values. The thermo-optic coefficients "
-        "(dn/dT) and thermal-expansion coefficients (\\(\\alpha_L\\)) vary with temperature and "
-        "wavelength; the values stored are representative of room temperature near 633 nm or 1550 nm. "
-        "Use datasheet values for your specific operating condition.\n"
-        "- The **Gaussian-beam visibility model** \\(V = V_0/\\sqrt{1+(2L\\lambda/\\pi w_m^2)^2}\\) "
-        "assumes a perfect TEM\\(_{00}\\) mode with \\(w_m = 5.2\\,\\mu\\mathrm{m}\\). "
-        "Real fibres may have different mode-field radii; adjust \\(V_0\\) accordingly.\n"
-        "- The model uses **quadrature bias** (\\(\\varphi_b = \\pi/2\\)) for maximum linear range. "
-        "Real implementations require active or passive quadrature control.\n"
-        "- **Shot, thermal, and RIN noise** are treated as white Gaussian and independent. "
-        "Real readout chains add flicker noise, digitisation noise, and mechanical noise.\n"
-        "- The **virtual experiment** generates readings with Gaussian noise and independent levels. "
-        "Real data may exhibit drift, correlated noise, non-Gaussian outliers, and systematic errors.\n"
-        "- **Diaphragm resonance** uses the clamped circular plate formula (Kirchhoff plate theory, "
-        "small deflection). Composite structures or large deflections require finite-element analysis.\n"
-        "- The **BPF product database** was compiled from public catalogue pages as of November 2026 "
-        "and is not exhaustive. Pricing, availability, and specifications should be confirmed with the "
-        "manufacturer before procurement.\n"
-        "- **Newport filter cavity lengths** are listed as 5000 µm (representative). "
-        "The actual spacer thickness is not publicly stated and must be confirmed with Newport.\n"
-        "- **Andover filter materials** are listed as effective-index composites. "
-        "The exact layer composition and thermal coefficients are proprietary."
+        "- **Ideal plane-parallel Fabry\u2013P\u00e9rot cavity**: two parallel faces, equal reflectivity R, "
+        "no absorption, scattering, wedge or surface-figure error, normal incidence on axis "
+        "(\\(\\cos\\theta = 1\\) for the sensitivity, FSR and noise floor).\n"
+        "- **Resonance condition** \\(m\\lambda = 2nL\\); the temperature response is linearised: "
+        "\\(\\Delta\\lambda \\approx \\lambda(dn/dT/n + \\alpha)\\Delta T\\). n, dn/dT and \\(\\alpha\\) are taken "
+        "as constant over the temperature range (no second-order temperature dependence), so the "
+        "theoretical nonlinearity is only that of the exact expression \\((n+\\Delta n)(1+\\alpha\\Delta T)/n\\).\n"
+        "- **Free spectral range** \\(\\mathrm{FSR} = \\lambda^2/(2nL)\\) without group-index dispersion; the "
+        "reading is unambiguous only while the full-range shift stays inside one FSR "
+        "(unambiguous range \\(=\\mathrm{FSR}/S\\)), and Synthesize refuses designs that exceed it.\n"
+        "- **Reference temperature** \\(T_{\\mathrm{ref}}\\) = 25 \u00b0C for the response "
+        "(\\(\\Delta\\lambda = 0\\) at 25 \u00b0C); the user's reference temperature sets the detector "
+        "temperature for thermal noise and the centre of the Visualization tab.\n"
+        "- **Fringe model** (shared with the Visualization tab): Airy function "
+        "\\(1/(1 + F\\sin^2(\\delta/2))\\), contrast scaled by the alignment factor V\u2080 and by the laser "
+        "coherence factor \\(\\gamma = \\exp[-(\\pi\\,2nL\\,\\Delta\\lambda/\\lambda^2)^2/(4\\ln 2)]\\) "
+        "(Gaussian line shape).\n"
+        "- **Ring pattern** in the Visualization tab: collimated, monochromatic light; ring radius "
+        "\\(\\rho = f\\tan\\theta\\) through an ideal thin lens of focal length f; no lens aberrations.\n"
+        "- **Diaphragm resonance**: clamped circular plate (Kirchhoff small-deflection theory), "
+        "\\(f_1 = (10.21/2\\pi r^2)\\sqrt{D/\\rho h}\\); the plate thickness h is the cavity length for glass "
+        "plates and the whole laminated part (0.25 / 0.30 in.) for the Newport filters. It is a structural "
+        "check only and does not affect the optical response."
+    )
+
+    st.markdown("#### 2. Cavity materials")
+    st.markdown(
+        "- **Fused silica**: Malitson Sellmeier n(\u03bb) at 20 \u00b0C; dn/dT = 8.3\u00d710\u207b\u2076 /\u00b0C "
+        "(measured 8.16\u20138.53\u00d710\u207b\u2076 at 1550 nm, used at every wavelength); "
+        "\\(\\alpha\\) = 0.55\u00d710\u207b\u2076 /\u00b0C (Corning HPFS 7980); faces uncoated, R = Fresnel "
+        "\\(((n-1)/(n+1))^2\\). Coated catalogue etalons are listed in Market Validation, but the calculation "
+        "keeps the uncoated-face R.\n"
+        "- **Borofloat 33**: SCHOTT n = 1.47133 at 589.3 nm with silica-shaped dispersion (offset +0.01293); "
+        "dn/dT = 3.0\u00d710\u207b\u2076 /\u00b0C is an **estimate** (SCHOTT publishes none; band 1\u20135\u00d710\u207b\u2076); "
+        "\\(\\alpha\\) = 3.25\u00d710\u207b\u2076 /\u00b0C; R = Fresnel.\n"
+        f"- **Composites (thin-film bandpass filters)**: temperature shift k = {BPF_SHIFT_NM_PER_C:g} nm/\u00b0C, "
+        "the middle of the catalogue 0.01\u20130.02 nm/\u00b0C (one family-wide value; no per-model value or sign "
+        "is published; a positive, linear shift is assumed). It is applied as dn/dT = n_eff\u00b7k/\u03bb with "
+        "\\(\\alpha\\) = 0, so S = k at any wavelength. The sensitivity band shown is 10\u201320 pm/\u00b0C.\n"
+        "- **Newport composites** (n_eff = 1.47, 1.50, 1.55, 1.79, 2.00): n_eff, CWL, FWHM and minimum peak "
+        "transmission from Newport's catalogue (17 models confirmed on the product pages, the rest catalogue "
+        "only). Each filter is treated as **one equivalent cavity of spacer order m = 1**: "
+        "L\u2080 = CWL/(2n_eff), FSR \u2248 CWL, finesse = CWL/FWHM and R from \\(\\mathcal{F} = \\pi\\sqrt{R}/(1-R)\\). "
+        "Real filters have 2\u20133 coupled cavities, so R reproduces the FWHM but not the steep band edges. "
+        "The R used is that of the selected filter. Part thickness is 0.30 in. for the 310\u2013400 nm "
+        "10BPF10 models and 0.25 in. otherwise where the product page was not checked. "
+        "The CWL/FWHM tolerances are unit-to-unit offsets removed by calibration.\n"
+        "- **Andover composites** (n_eff = 1.45, 2.05): R = 0.90 assumed for the dielectric mirror stacks and "
+        "the cavity length taken as the filter thickness; the layer design is proprietary.\n"
+        "- **Composite labels** show only the effective index (\u201cComposite material with n_eff = \u2026\u201d), "
+        "not the vendor.\n"
+        "- **Custom material**: the typed n, dn/dT, \\(\\alpha\\) and R are used at every wavelength and "
+        "temperature; the mechanical constants are E = 70 GPa, \\(\\nu\\) = 0.20, \\(\\rho\\) = 2200 kg/m\u00b3."
+    )
+
+    st.markdown("#### 3. Readout and noise")
+    st.markdown(
+        "- Photodiode quantum efficiency 80 %: responsivity \\(r = 0.8\\,\\lambda/1239.84\\) A/W.\n"
+        "- The detector is biased at the **steepest point of the fringe**, and the noise floor converts "
+        "voltage noise to wavelength noise through that slope.\n"
+        "- Shot, thermal (Johnson, at the reference temperature) and laser-RIN noise are white, Gaussian and "
+        "independent; flicker, digitisation, vibration and source-drift noise are ignored. Default RIN "
+        "\u2212135 dB/Hz and measurement bandwidth 100 Hz.\n"
+        "- The received power is the power at a bright fringe after all coupling losses; no optical losses are "
+        "added on top of it."
+    )
+
+    st.markdown("#### 4. Virtual calibration experiment")
+    st.markdown(
+        "- Readings are generated from the model with Gaussian noise; levels and repeats are independent "
+        "(no drift, correlated noise or outliers).\n"
+        "- The calibration reference has a Gaussian uncertainty (\u03c3_T and % FS settings), and the chamber "
+        "temperature is constant during each reading.\n"
+        "- **Hysteresis** is injected as a parabolic difference between the up- and down-sweeps, largest at "
+        "mid-range and zero at the end points; the default sweep is *up and down* so it is always calculated.\n"
+        f"- The default hysteresis of every built-in material is **\u2264 {HYST_BOUND_PCT_FS:g} % FS**, the detection "
+        "bound of the best published test: no thermal hysteresis was seen in a silica FPI over 100\u20131100 \u00b0C "
+        "with 0.02 nm readout resolution and ~14 pm/\u00b0C sensitivity (Zhang et al., 2021). No vendor publishes "
+        "a hysteresis value. Borofloat 33 uses the same bound (borosilicate FP cavities repeat over heating "
+        "cycles; Zou et al., 2012). Thin-film filters are fully reversible below "
+        f"~{BPF_REVERSIBLE_MAX_C:g} \u00b0C (Omega Optical) and showed no residual hysteresis after 20\u2013200 \u00b0C "
+        "cycles (Stolberg-Rohr & Hawkins, 2015); above that, annealing shifts them irreversibly, and the "
+        "laminated Newport filters are rated only \u221250 to +100 \u00b0C. Humidity drift of the filters is not modelled.\n"
+        "- LOD, LOQ, repeatability, nonlinearity and hysteresis follow IUPAC / ICH Q2 definitions applied to "
+        "the simulated data (see Calibration Methodology)."
+    )
+
+    st.markdown("#### 5. Temperature Measurement tab (trained model)")
+    st.markdown(
+        "- The neural network was trained on simulated ring images of **one design**: fused silica, 2 mm cavity, "
+        "12.5 mm field radius, reference images at 25 \u00b0C, \u03bb = 375\u20131550 nm, f = 100\u2013501.8 mm. "
+        "Other designs are outside its training data.\n"
+        "- It predicts the shift as a fraction of one FSR, so the reading is known modulo one FSR; it is moved "
+        "into the user's range by whole-FSR shifts, which needs that range to be narrower than one FSR.\n"
+        "- Images are converted to 256\u00d7256 grayscale; the ring centre is estimated from the image."
+    )
+
+    st.markdown("#### 6. Synthesize checks and guidance")
+    st.markdown(
+        "- The reference temperature must lie inside the range, dn/dT must be non-zero, and the full-range "
+        "shift must stay within one FSR.\n"
+        "- When it does not, the guidance gives the longest cavity "
+        "\\(L_{\\max} = \\lambda^2/(2nS\\Delta T)\\), the widest span \\(\\Delta T_{\\max} = \\mathrm{FSR}/S\\) "
+        "(placed around the reference temperature in the same proportion as the requested range), and the "
+        "largest fractional bandwidth \\(\\Delta T_{\\max}/T_{\\mathrm{ref}}\\) with \\(T_{\\mathrm{ref}}\\) in kelvin. "
+        "The FSR does not depend on the cavity radius; the radius matters only because it decides which "
+        "catalogue cavities exist.\n"
+        "- For a Newport composite the laser must lie inside the selected filter's passband."
+    )
+
+    st.markdown("#### 7. Product databases and Market Validation")
+    st.markdown(
+        "- Products are matched to the **synthesized** design (not to sliders changed afterwards).\n"
+        "- **FPI/BPF**: only products of exactly the synthesized cavity material are listed, ranked by "
+        "\\(|\\ln(L/L_0)| + |\\ln(r/r_0)| + 10\\,g/\\lambda\\), where g is the gap between the laser and the "
+        "product's usable band (passband FWHM/2 + CWL tolerance for filters; coating band for etalons; any "
+        "wavelength for uncoated windows). Products that work at the laser come first; the 5 closest are shown.\n"
+        "- **Off-the-shelf fused-silica etalons** (LightMachinery): plate thickness = cavity length, radius = "
+        "half the 25.4 mm diameter, equivalent R from the typical finesse. For fused silica the LightMachinery "
+        "manufacturing profile is also shown for made-to-order parts.\n"
+        "- **Uncoated fused-silica windows** (Edmund Optics) are bare solid etalons usable at any listed laser line.\n"
+        "- **Lasers**: within \u00b130 nm, closest wavelength first, then the nearest linewidth.\n"
+        f"- **Viewing lenses**: the coating band must contain the laser wavelength (laser-line V-coats within "
+        f"{100 * LASER_LINE_TOL:g} % of a design line); ranked by closeness of the focal length (slider values "
+        f"group vendor EFLs within {100 * LENS_EFL_TOL:g} %), lenses at least as wide as the FPI aperture first.\n"
+        "- Catalogue data were collected from public pages in Nov\u2013Dec 2026 and are not exhaustive. Prices, "
+        "stock and specifications must be confirmed with the vendor before purchase."
     )
 
 
@@ -327,7 +458,25 @@ with tabs[4]:
         "11. Andover Corporation, 2019 Standard Bandpass Filter Catalogue.\n"
         "12. Newport Bandpass Filters: https://www.newport.com/f/bandpass-filters\n"
         "13. Thorlabs, Edmund Optics, OptoSigma, Knight Optical — product pages as cited in the "
-        "Market Validation database."
+        "Market Validation database.\n"
+        "14. Newport 10BPF bandpass filters: catalogue table (https://newport-japan.jp/product/download-pdf/id/338) "
+        "and product pages https://www.newport.com/p/<model> (effective index n*, CWL, FWHM, peak transmission), "
+        "compiled in \u201cNewport_BPF_effective_index.xlsx\u201d (Dec 2026).\n"
+        "15. LightMachinery solid fused-silica etalons: https://lightmachinery.com/optics-catalog/etalons-fused-silica/ "
+        "and https://lightmachinery.com/optics-catalog/etalons-metal-coated/, compiled in "
+        "\u201cfused_silica_solid_etalons_off_the_shelf.xlsx\u201d (Dec 2026).\n"
+        "16. Z. Zhang *et al.*, \"Hollow-core fiber-tip interferometric high-temperature sensor operating at "
+        "1100 \u00b0C with high linearity\", *Micromachines* **12**, 234 (2021) \u2014 no thermal hysteresis "
+        "100\u20131100 \u00b0C. https://www.mdpi.com/2072-666X/12/3/234\n"
+        "17. Y. Zou *et al.*, \"Miniature fiber optic temperature sensor for concrete structural health "
+        "monitoring\", *Proc. SPIE* **8345**, 83454V (2012) \u2014 borosilicate FP cavity, repeatable heating cycles.\n"
+        "18. Omega Optical, \"Temperature effects on filter performance\" \u2014 interference-filter shifts fully "
+        "reversible below ~125 \u00b0C. https://omega-optical.com/?p=44352\n"
+        "19. S. Stolberg-Rohr and G. J. Hawkins, \"Spectral design of temperature-invariant narrow bandpass "
+        "filters for the mid-infrared\", *Optics Express* **23**, 580 (2015) \u2014 no residual thermal hysteresis "
+        "after 20\u2013200 \u00b0C excursions.\n"
+        "20. H. Takashashi, \"Temperature stability of thin-film narrow-bandpass filters produced by ion-assisted "
+        "deposition\", *Applied Optics* **34**, 667 (1995)."
     )
     st.caption(
         "Please verify page numbers and editions against the original sources before citing "

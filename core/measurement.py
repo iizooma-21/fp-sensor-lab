@@ -153,7 +153,8 @@ def design_mismatch(p: dict | None, radius_mm=None, cavity_mm=None) -> list[str]
         return []
     out = []
     if p.get("material") != TRAINED_DESIGN["material"]:
-        out.append(f"cavity material is {p.get('material')} (model: fused silica)")
+        from .databases import material_label
+        out.append(f"cavity material is {material_label(p.get('material'))} (model: fused silica)")
     if cavity_mm is not None and abs(float(cavity_mm) - TRAINED_DESIGN["cavity_mm"]) > 1e-6:
         out.append(f"cavity length is {float(cavity_mm):g} mm (model: 2 mm)")
     if radius_mm is not None and abs(float(radius_mm) - TRAINED_DESIGN["radius_mm"]) > 1e-6:
