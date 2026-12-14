@@ -1,0 +1,6 @@
+# torch is installed separately by setup.bat / setup.sh (CPU build)
+numpy>=1.24
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+pillow>=10.0

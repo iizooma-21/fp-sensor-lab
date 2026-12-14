@@ -1,0 +1,49 @@
+{
+ "params": {
+  "model_A_resnet18lite": 2834809,
+  "model_B_profilenet": 1280065
+ },
+ "timing_ms": {
+  "1_threads": {
+   "centre_estimate_pair_ms": 6.11,
+   "B_frontend_ms": 2.47,
+   "B_net_ms": 5.59,
+   "A_ms": 52.14,
+   "A_batch32_ms_per_img": 63.99,
+   "B_batch32_ms_per_img": 4.29,
+   "B_net_only_ms": 2.37
+  },
+  "4_threads": {
+   "centre_estimate_pair_ms": 1.76,
+   "B_frontend_ms": 0.84,
+   "B_net_ms": 3.21,
+   "A_ms": 16.97,
+   "A_batch32_ms_per_img": 21.83,
+   "B_batch32_ms_per_img": 1.15,
+   "B_net_only_ms": 1.69
+  }
+ },
+ "overfit_B": {
+  "loss_start": 0.2789773941040039,
+  "loss_end": 0.0015195594169199467,
+  "mae_C": 0.18962042208707897,
+  "steps": 300
+ },
+ "overfit_A": {
+  "loss_start": 0.2436675876379013,
+  "loss_end": 0.0045622363686561584,
+  "mae_C": 0.2718760105792959,
+  "steps": 150
+ },
+ "smoke_B_ideal": {
+  "val_mae_before": 6.742890324946898,
+  "val_mae_after": 0.26649211060604167,
+  "epochs": 3,
+  "seconds": 40.70317459106445
+ },
+ "smoke_A_ideal": {
+  "loss_first20": 0.25101734027266503,
+  "loss_last20": 0.036768869031220675,
+  "ms_per_step_bs16": 1249.4318624337516
+ }
+}

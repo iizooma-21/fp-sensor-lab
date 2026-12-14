@@ -1,0 +1,29 @@
+no,sample_id,current_image,reference_image,wavelength_nm,focal_length_mm,true_dT_C,true_T_C,true_dlambda_pm,rings_across_field,difficulty,app_dT_image_only,app_error_image_only,app_dT_with_reference,app_error_with_reference
+1,308,noisy/01_id308_current.png,noisy/01_id308_reference.png,1003.938,175.6,4.125,29.125,25.976,14.59,easy,4.057,-0.068,4.237,0.112
+2,872,noisy/02_id872_current.png,noisy/02_id872_reference.png,907.584,450.5,-5.965,19.035,-33.931,2.46,medium (few rings),-5.921,0.044,-5.893,0.071
+3,888,noisy/03_id888_current.png,noisy/03_id888_reference.png,1181.251,120.0,-12.811,12.189,-95.049,26.39,easy,-12.807,0.004,-12.802,0.009
+4,1581,noisy/04_id1581_current.png,noisy/04_id1581_reference.png,1178.0,300.4,11.65,36.65,86.196,4.25,medium (few rings),11.517,-0.133,11.497,-0.153
+5,1930,noisy/05_id1930_current.png,noisy/05_id1930_reference.png,583.009,101.6,6.274,31.274,22.826,74.89,hard,6.277,0.003,6.299,0.024
+6,2355,noisy/06_id2355_current.png,noisy/06_id2355_reference.png,783.947,250.0,-5.411,19.589,-26.553,9.25,easy,-5.442,-0.032,-5.36,0.05
+7,2851,noisy/07_id2851_current.png,noisy/07_id2851_reference.png,1492.015,120.0,19.311,44.311,181.378,20.84,hard,19.095,-0.216,19.111,-0.2
+8,3160,noisy/08_id3160_current.png,noisy/08_id3160_reference.png,915.643,138.0,10.275,35.275,58.972,25.85,easy,10.276,0.001,10.321,0.047
+9,4386,noisy/09_id4386_current.png,noisy/09_id4386_reference.png,991.588,138.0,-0.552,24.448,-3.435,23.86,easy,-0.563,-0.011,-0.605,-0.053
+10,5490,noisy/10_id5490_current.png,noisy/10_id5490_reference.png,1401.477,300.0,15.867,40.867,139.891,3.58,medium (few rings),15.747,-0.119,15.681,-0.186
+11,6232,noisy/11_id6232_current.png,noisy/11_id6232_reference.png,709.271,450.0,7.265,32.265,32.227,3.16,medium (few rings),7.089,-0.176,7.168,-0.097
+12,6333,noisy/12_id6333_current.png,noisy/12_id6333_reference.png,498.333,250.3,-3.933,21.067,-12.201,14.61,easy,-3.926,0.007,-3.927,0.006
+13,7190,noisy/13_id7190_current.png,noisy/13_id7190_reference.png,427.535,250.0,5.096,30.096,13.521,17.13,easy,4.879,-0.217,5.044,-0.052
+14,8112,noisy/14_id8112_current.png,noisy/14_id8112_reference.png,1425.526,250.9,-9.1,15.9,-81.618,5.02,easy,-9.395,-0.295,-9.012,0.088
+15,8173,noisy/15_id8173_current.png,noisy/15_id8173_reference.png,596.196,301.1,-3.952,21.048,-14.708,8.42,easy,-3.991,-0.039,-3.89,0.062
+16,8315,noisy/16_id8315_current.png,noisy/16_id8315_reference.png,1318.612,225.0,0.215,25.215,1.783,6.76,easy,0.158,-0.057,-0.006,-0.221
+17,8612,noisy/17_id8612_current.png,noisy/17_id8612_reference.png,661.262,200.2,1.029,26.029,4.253,17.12,easy,0.981,-0.049,1.049,0.02
+18,8797,noisy/18_id8797_current.png,noisy/18_id8797_reference.png,799.405,100.3,9.492,34.492,47.511,55.82,hard,9.226,-0.267,9.385,-0.107
+19,8882,noisy/19_id8882_current.png,noisy/19_id8882_reference.png,1014.142,100.0,1.315,26.315,8.366,44.17,hard,1.417,0.102,1.306,-0.009
+20,8969,noisy/20_id8969_current.png,noisy/20_id8969_reference.png,500.605,125.4,5.441,30.441,16.958,57.62,hard,5.416,-0.025,5.416,-0.025
+21,9006,noisy/21_id9006_current.png,noisy/21_id9006_reference.png,1008.12,300.0,-4.187,20.813,-26.477,4.99,medium (few rings),-4.141,0.046,-4.078,0.109
+22,9336,noisy/22_id9336_current.png,noisy/22_id9336_reference.png,445.07,500.6,4.515,29.515,12.483,4.11,medium (few rings),4.594,0.078,4.525,0.01
+23,799,noisy/23_id799_current.png,noisy/23_id799_reference.png,1352.865,501.8,17.794,42.794,151.386,1.33,low confidence (<2 rings),-7.007,-24.8,-4.842,-22.635
+24,3300,noisy/24_id3300_current.png,noisy/24_id3300_reference.png,1234.08,449.9,-15.671,9.329,-121.514,1.81,low confidence (<2 rings),-15.9,-0.229,-15.543,0.127
+25,9865,noisy/25_id9865_current.png,noisy/25_id9865_reference.png,1500.731,501.8,8.106,33.106,76.589,1.19,low confidence (<2 rings),8.918,0.812,8.328,0.222
+26,2532,noisy/26_id2532_current.png,noisy/26_id2532_reference.png,1521.459,400.0,-17.798,7.202,-170.503,1.85,low confidence (<2 rings),-18.006,-0.208,-17.517,0.281
+27,2611,noisy/27_id2611_current.png,noisy/27_id2611_reference.png,1448.236,501.8,-5.047,19.953,-46.001,1.24,low confidence (<2 rings),-5.009,0.039,-5.238,-0.191
+28,7672,noisy/28_id7672_current.png,noisy/28_id7672_reference.png,1203.408,501.8,6.497,31.497,49.117,1.49,low confidence (<2 rings),6.449,-0.048,6.324,-0.173

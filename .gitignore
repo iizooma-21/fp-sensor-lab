@@ -6,3 +6,12 @@ dist/
 *.spec
 .env
 FPSensorLab.spec
+
+# Dataset arrays (hundreds of MB each): see dataset/README.md for where they live and how to regenerate
+*.npz
+Dataset/
+# Local caches and environments
+.venv/
+fpi_cache/
+audit_out/
+.DS_Store

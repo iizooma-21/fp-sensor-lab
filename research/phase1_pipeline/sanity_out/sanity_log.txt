@@ -1,0 +1,55 @@
+
+== ideal: built loaders in 7.4s; sizes train=7000, val=1500, test=1500
+   x                (32, 2, 256, 256) torch.float32
+   s                (32, 2) torch.float32
+   y                (32,) torch.float32
+   centre           (32, 2, 2) torch.float32
+   dlambda_pm       (32,) torch.float32
+   fsr_pm           (32,) torch.float32
+   dT_C             (32,) torch.float32
+   wavelength_nm    (32,) torch.float32
+   focal_length_mm  (32,) torch.float32
+   id               (32,) torch.int64
+   x inside field: mean -2.57e-08, std 1.000; outside max |x| 0.0e+00
+   finite: True; s range [-0.992, 1.000]
+   train: y in [-0.4798, 0.4798], s in [-1.000, 1.000]
+   val: y in [-0.4795, 0.4793], s in [-1.000, 1.000]
+   test: y in [-0.4785, 0.4799], s in [-1.000, 1.000]
+   train loader: 1585 samples/s with 2 workers -> ~4s per epoch of data loading
+
+== noisy: built loaders in 72.2s; sizes train=7000, val=1500, test=1500
+   x                (32, 2, 256, 256) torch.float32
+   s                (32, 2) torch.float32
+   y                (32,) torch.float32
+   centre           (32, 2, 2) torch.float32
+   dlambda_pm       (32,) torch.float32
+   fsr_pm           (32,) torch.float32
+   dT_C             (32,) torch.float32
+   wavelength_nm    (32,) torch.float32
+   focal_length_mm  (32,) torch.float32
+   id               (32,) torch.int64
+   x inside field: mean -2.95e-08, std 1.000; outside max |x| 0.0e+00
+   finite: True; s range [-0.992, 1.000]
+   train: y in [-0.4798, 0.4798], s in [-1.000, 1.000]
+   val: y in [-0.4795, 0.4793], s in [-1.000, 1.000]
+   test: y in [-0.4785, 0.4799], s in [-1.000, 1.000]
+   train loader: 1416 samples/s with 2 workers -> ~5s per epoch of data loading
+train: ideal and noisy ids identical = True, y identical = True
+val: ideal and noisy ids identical = True, y identical = True
+test: ideal and noisy ids identical = True, y identical = True
+
+physics: FSR(lambda) max rel err 1.5e-07; y -> dT max err 2.5e-06 C; dT -> dlambda max err 1.8e-05 pm
+centre val: true offset median 3.05 px (max 5.39); error ref median 0.032 / p95 0.505 / max 1.58 px; cur median 0.032 / p95 0.509 px
+centre test: true offset median 3.06 px (max 5.39); error ref median 0.031 / p95 0.492 / max 1.47 px; cur median 0.031 / p95 0.468 px
+centre train: true offset median 3.06 px (max 5.39); error ref median 0.030 / p95 0.548 / max 2.32 px; cur median 0.030 / p95 0.540 px
+   val, 0-2 rings (n=106): median 0.536, p95 1.190 px
+   val, 2-4 rings (n=217): median 0.206, p95 0.619 px
+   val, 4-10 rings (n=333): median 0.049, p95 0.154 px
+   val, 10-40 rings (n=650): median 0.014, p95 0.050 px
+   val, 40-200 rings (n=194): median 0.039, p95 0.086 px
+augmentation: max |re-estimated centre - transformed centre| over 64 pairs = 0.000 px
+
+ideal radial profile vs true prof_ref (inner half radius, 200 val samples): median corr 0.9998, min 0.8942
+noisy profile vs ideal profile, 200 most off-centre val samples (inner half): median corr 0.647 at frame centre -> 0.959 with estimated centre
+
+plots written to /tmp/sanity
