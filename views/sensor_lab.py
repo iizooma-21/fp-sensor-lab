@@ -138,12 +138,6 @@ with col_bpf:
             help="Sets n(\u03bb), thermo-optic dn/dT, thermal expansion \u03b1 and face reflectivity R.",
         )
         ss.last_material = material
-        _opt = material_optics(material, _lam_now)
-        st.caption(
-            f"At {_lam_now:g} nm: n = {_opt['n']:.5f}, dn/dT = {_opt['dn_dT']:.3e} /\u00b0C, "
-            f"\u03b1 = {_opt['alpha']:.3g} /\u00b0C, R = {_opt['R']:.4f}. "
-            + TEMP_MATERIALS[material]["note"]
-        )
         with st.expander("Coefficient sources: every value used, where it comes from", expanded=False):
             st.dataframe(pd.DataFrame(coefficient_sources(material, _lam_now)), hide_index=True,
                          use_container_width=True)
