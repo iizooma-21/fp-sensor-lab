@@ -11,7 +11,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from .databases import CUSTOM_MATERIAL_KEY, BPF_SHIFT_NM_PER_C, TEMP_MATERIALS, is_composite
+from .databases import (CUSTOM_MATERIAL_KEY, BPF_SHIFT_NM_PER_C, TEMP_MATERIALS, coefficient_sources,
+                        is_composite)
 
 SIM_HTML = Path(__file__).resolve().parent.parent / "assets" / "fpi_simulator" / "index.html"
 
@@ -32,8 +33,10 @@ def sensor_values(p: dict, mat: dict, radius_mm, cavity_mm, focal_mm, lam_nm, v0
     inj = None
     mk = p.get("material")
     if mk not in SIM_MATERIAL and is_composite(mk or "") and mk in TEMP_MATERIALS:
+        rows = coefficient_sources(mk, float(lam_nm), float(cavity_mm) * 1000.0 or None)
         inj = dict(name=TEMP_MATERIALS[mk]["label"], n=float(mat["n"]), k=BPF_SHIFT_NM_PER_C,
-                   R=float(mat["R"]), src=TEMP_MATERIALS[mk]["note"])
+                   alpha=float(mat["alpha"]), R=float(mat["R"]), src=TEMP_MATERIALS[mk]["note"],
+                   rows=[[r["Quantity"], r["Value"], r["Source / method"], r["Status"]] for r in rows])
     if p.get("material") == CUSTOM_MATERIAL_KEY:
         custom = dict(n=float(mat["n"]), dndt=float(mat["dn_dT"]),
                       alpha=float(mat["alpha"]), R=float(mat["R"]))

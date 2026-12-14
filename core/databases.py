@@ -69,6 +69,105 @@ BPF_SHIFT_NM_PER_C = 0.015
 BPF_SHIFT_RANGE_NM_PER_C = (0.010, 0.020)
 
 
+# =============================================================================
+#  Fused silica dn/dT versus wavelength
+#  Leviton & Frey, Proc. SPIE 6273, 62732K (2006), arXiv:0805.0091, Table 6:
+#  measured absolute dn/dT of Corning 7980 at 295 K, 0.4-1.2 um (+-2e-8 /K for
+#  one sample).  The 1550 nm point is Rego (2023), 8.16-8.53e-6 -> 8.3e-6, the
+#  value the lab used at every wavelength before.  Linear interpolation, held
+#  constant outside 400-1550 nm.
+# =============================================================================
+FS_DNDT_TABLE = [(400.0, 9.70e-6), (500.0, 9.12e-6), (600.0, 8.86e-6), (700.0, 8.69e-6),
+                 (800.0, 8.60e-6), (900.0, 8.52e-6), (1000.0, 8.48e-6), (1200.0, 8.40e-6),
+                 (1550.0, 8.30e-6)]
+FS_DNDT_REL_BAND = (8.16 / 8.30, 8.53 / 8.30)     # Rego's spread of four silica glasses
+
+
+def dndT_fused_silica(lam_nm: float) -> float:
+    t = FS_DNDT_TABLE
+    lam = float(lam_nm)
+    if lam <= t[0][0]:
+        return t[0][1]
+    for (l0, d0), (l1, d1) in zip(t, t[1:]):
+        if lam <= l1:
+            return d0 + (d1 - d0) * (lam - l0) / (l1 - l0)
+    return t[-1][1]
+
+
+# =============================================================================
+#  Thin-film composites: thermal expansion of the spacer from the layer stack
+#
+#  A thin film is clamped in-plane by its substrate, so when it is heated it can
+#  only grow through its thickness.  With the film's own linear expansion a_f,
+#  Poisson ratio v_f and the substrate expansion a_s, the out-of-plane strain per
+#  kelvin is (Takahashi, Appl. Opt. 34, 667 (1995); Kim & Hwangbo, Opt. Express
+#  12, 5634 (2004)):
+#      alpha_perp = a_f + 2 v_f / (1 - v_f) * (a_f - a_s)
+#  This is the alpha the lab uses for the equivalent spacer cavity.  The vendor's
+#  measured total shift k stays the anchor, so dn/dT is what is left over:
+#      dn/dT_eff = n_eff * (k / lambda - alpha_perp)          (S = k exactly)
+#  Bulk values are used for the films (film values are not published).
+# =============================================================================
+SPACER_FILMS = {
+    "ZnS": dict(
+        label="ZnS (zinc sulfide), high-index spacer",
+        alpha=6.65e-6, alpha_range=(6.5e-6, 6.8e-6), nu=0.28,
+        dndT=5.4e-5, dndT_note="+5.4×10⁻⁵ /K at 633 nm (MS-ZnS, Tydex); +4.1×10⁻⁵ at 10.6 µm (Coherent)",
+        n_s=2.35,
+        src_alpha="Bulk CVD ZnS: 6.5×10⁻⁶ /K at 273 K (Crystran ZnS datasheet), 6.8×10⁻⁶ /K "
+                  "(Coherent ZnS page); 6.65×10⁻⁶ used",
+        src_nu="0.27 (Coherent), 0.28 (Crystran), 0.28–0.29 (Tydex); 0.28 used",
+    ),
+    "cryolite": dict(
+        label="Na₃AlF₆ (cryolite), low-index spacer",
+        alpha=5.2e-5, alpha_range=(4.6e-5, 5.8e-5), nu=0.25,
+        dndT=None, dndT_note="no published value; Lorentz–Lorenz estimate ≈ −6×10⁻⁵ /K",
+        n_s=1.35,
+        src_alpha="Bulk α-cryolite volume expansion at 298 K: 1.39×10⁻⁴ /K (Dolejš & Baker, Am. Mineral. 91, "
+                  "97, 2006) and 1.73×10⁻⁴ /K (Gheribi et al., ACS Omega 2, 2224, 2017); linear = volume/3 = "
+                  "4.6–5.8×10⁻⁵ /K, 5.2×10⁻⁵ used",
+        src_nu="no published value; 0.25 assumed (typical of fluoride crystals)",
+    ),
+}
+# Substrate glass of the laminated filters.  Neither Newport nor Andover names it
+# (Newport: "scribed and laminated soft coating construction"); UV filters
+# (CWL < 400 nm) are assumed on fused silica, the rest on N-BK7-type crown glass
+# (n = 1.52, the glass the Andover spacer sheet already assumed).
+FILTER_SUBSTRATES = {
+    "N-BK7": dict(label="N-BK7 crown glass", alpha=7.1e-6, E=82.0, nu=0.206, rho=2510.0,
+                  src="SCHOTT N-BK7 (Crystran N-BK7 datasheet): α = 7.1×10⁻⁶ /K, E = 82 GPa, ν = 0.206, "
+                      "ρ = 2.51 g/cm³"),
+    "Fused Silica": dict(label="fused silica", alpha=0.55e-6, E=73.0, nu=0.16, rho=2201.0,
+                         src="Corning HPFS 7980: α = 0.52–0.57×10⁻⁶ /K, E = 73 GPa, ν = 0.16, ρ = 2.20 g/cm³"),
+}
+UV_SUBSTRATE_BELOW_NM = 400.0
+
+
+def spacer_film_for(n_eff: float, spacer_material: str | None = None) -> str:
+    """Spacer film of a thin-film filter: from the Andover spacer sheet if given,
+    otherwise by effective index (low n* -> low-index cryolite spacer)."""
+    if spacer_material:
+        return "ZnS" if "ZnS" in spacer_material else "cryolite"
+    return "cryolite" if n_eff < 1.7 else "ZnS"
+
+
+def filter_substrate_for(cwl_nm: float) -> str:
+    return "Fused Silica" if cwl_nm < UV_SUBSTRATE_BELOW_NM else "N-BK7"
+
+
+def alpha_perp(film: str, substrate: str) -> float:
+    f, s = SPACER_FILMS[film], FILTER_SUBSTRATES[substrate]
+    return f["alpha"] + 2.0 * f["nu"] / (1.0 - f["nu"]) * (f["alpha"] - s["alpha"])
+
+
+def _stack_fields(n_eff: float, cwl_nm: float, spacer_material: str | None = None) -> dict:
+    film = spacer_film_for(n_eff, spacer_material)
+    sub = filter_substrate_for(cwl_nm)
+    s = FILTER_SUBSTRATES[sub]
+    return dict(spacer_film=film, substrate_glass=sub, alpha_perp=alpha_perp(film, sub),
+                E=s["E"], nu=s["nu"], rho=s["rho"])
+
+
 def composite_key(n_eff: float) -> str:
     return f"Composite n_eff={n_eff:.2f}"
 
@@ -122,6 +221,7 @@ def _load_newport() -> list[dict]:
                 blocking="<0.01% (OD4), X-ray to far IR",
                 price_usd=_num(r["price_usd"]), stock=r["stock"],
                 url=r["url"], notes=r["notes"],
+                **_stack_fields(n, cwl),
             ))
     return out
 
@@ -201,6 +301,7 @@ for _diam_str, _radius_um in [("12.5", 6250.0), ("25", 12500.0), ("50", 25000.0)
             diameter_mm=float(_diam_str), radius_um=_radius_um,
             blocking="UV\u2013FIR", price_usd=None,
             url="https://www.andovercorp.com/products/bandpass-filters/",
+            **_stack_fields(_n, _cwl, _sp["spacer_material"]),
         ))
 
 SPACER_PRODUCTS = NEWPORT_PRODUCTS + ANDOVER_PRODUCTS
@@ -230,9 +331,10 @@ def _median(v):
 HYST_BOUND_PCT_FS = 0.14
 HYST_SRC_SILICA = ("≤ 0.14 % FS: Zhang et al., Micromachines 12, 234 (2021), silica FPI 100–1100 °C, "
                    "no hysteresis within the 0.02 nm readout resolution (0.02 nm / ~14 nm full scale).")
-HYST_SRC_BORO = ("No published value for Borofloat 33. Borosilicate FP cavities repeat over heating cycles "
-                 "(Zou et al., Proc. SPIE 8345, 83454V, 2012) and the glass is far below its 518 °C strain "
-                 "point, so the silica bound ≤ 0.14 % FS is used.")
+HYST_SRC_BORO = ("No published value for Borofloat 33; assumed equal to the silica bound ≤ 0.14 % FS. The sensor "
+                 "range is far below the glass's 525 °C transformation temperature (SCHOTT). A borosilicate FP "
+                 "cavity was calibrated repeatedly by Zou et al., Proc. SPIE 8345, 83454V (2012), who do not "
+                 "report hysteresis.")
 HYST_SRC_BPF = ("Not published by Newport/Andover. Thin-film filter shifts are fully reversible below ~125 °C "
                 "(Omega Optical) and showed no residual hysteresis after 20–200 °C cycles "
                 "(Stolberg-Rohr & Hawkins, Opt. Express 23, 580, 2015); the detection bound ≤ 0.14 % FS is used. "
@@ -254,12 +356,12 @@ TEMP_MATERIALS = {
     "Fused Silica": {
         "label": "Fused silica",
         "n_1550": 1.44402, "dn_dT": 8.3e-6, "alpha": 0.55e-6, "R_1550": 0.0330,
-        "E": 73.0, "nu": 0.17, "rho": 2201.0,
+        "E": 73.0, "nu": 0.16, "rho": 2201.0,
         "dndT_range": (8.16e-6, 8.53e-6),
         "hyst_pct_fs": HYST_BOUND_PCT_FS, "hyst_src": HYST_SRC_SILICA,
-        "note": "n from the Malitson Sellmeier equation (any λ); dn/dT = 8.3×10⁻⁶ /°C "
-                "(measured 8.16–8.53×10⁻⁶ at 1550 nm, Rego 2023); "
-                "α = 0.55×10⁻⁶ /°C (Corning HPFS 7980); R = Fresnel, uncoated faces.",
+        "note": "n from the Malitson Sellmeier equation (any λ); dn/dT(λ) measured for Corning 7980 "
+                "(Leviton & Frey 2006: 9.70×10⁻⁶ at 400 nm to 8.40×10⁻⁶ at 1200 nm; 8.3×10⁻⁶ at 1550 nm, "
+                "Rego 2023); α = 0.55×10⁻⁶ /°C (Corning HPFS 7980); R = Fresnel, uncoated faces.",
         "basis": "Measured literature values",
     },
     "Borofloat 33": {
@@ -275,47 +377,69 @@ TEMP_MATERIALS = {
     },
 }
 
+def _alpha_note(grp) -> str:
+    films = sorted({p["spacer_film"] for p in grp})
+    subs = sorted({p["substrate_glass"] for p in grp})
+    a = sorted({round(p["alpha_perp"] * 1e6, 1) for p in grp})
+    rng = f"{a[0]:g}" if len(a) == 1 else f"{a[0]:g}–{a[-1]:g}"
+    return (f"α = {rng}×10⁻⁶ /°C: out-of-plane expansion of the "
+            + " / ".join(SPACER_FILMS[f]["label"].split(",")[0] for f in films)
+            + " spacer clamped by its " + " / ".join(FILTER_SUBSTRATES[x]["label"] for x in subs)
+            + " substrate, α⊥ = αf + 2νf/(1−νf)·(αf − αs) (Takahashi 1995) with bulk film values. "
+              "dn/dT is the rest of the measured shift, dn/dT = n_eff·(k/λ − α), so S = k. ")
+
+
+_MECH_NOTE = ("E, ν, ρ (diaphragm check only) are those of the substrate glass, which is almost all of the "
+              "laminated part (N-BK7: 82 GPa, 0.206, 2510 kg/m³; fused silica for CWL < 400 nm).")
+
+
+def _composite_entry(n_eff, grp, label_note, basis) -> dict:
+    sub = FILTER_SUBSTRATES["N-BK7"]
+    rep = max(grp, key=lambda p: p["cwl_nm"])     # the filter nearest 1550 nm, as material_optics picks it
+    return {
+        "label": f"Composite material with n_eff={n_eff:.2f}",
+        "n_1550": n_eff, "alpha": rep["alpha_perp"],
+        "dn_dT": n_eff * (BPF_SHIFT_NM_PER_C / 1550.0 - rep["alpha_perp"]),
+        "R_1550": _median([p["R"] for p in grp]),
+        "E": sub["E"], "nu": sub["nu"], "rho": sub["rho"],
+        "dndT_range": None, "spacer": True,
+        "band_nm": (min(p["cwl_nm"] for p in grp), max(p["cwl_nm"] for p in grp)),
+        "spacer_films": sorted({p["spacer_film"] for p in grp}),
+        "hyst_pct_fs": HYST_BOUND_PCT_FS, "hyst_src": HYST_SRC_BPF,
+        "note": label_note + _alpha_note(grp) + _MECH_NOTE,
+        "basis": basis,
+    }
+
+
 # Andover composites (n_eff from the Andover 2019 catalogue; spacer data inferred)
-for _n, _E, _nu, _rho in [(1.45, 70.0, 0.20, 2200.0), (2.05, 70.0, 0.25, 2500.0)]:
+for _n in (1.45, 2.05):
     _grp = [p for p in ANDOVER_PRODUCTS if p["n_eff"] == _n]
     _lo, _hi = min(p["cwl_nm"] for p in _grp), max(p["cwl_nm"] for p in _grp)
     _ms = sorted({p["spacer_order"] for p in _grp})
-    TEMP_MATERIALS[composite_key(_n)] = {
-        "label": f"Composite material with n_eff={_n:.2f}",
-        "n_1550": _n, "dn_dT": _n * BPF_SHIFT_NM_PER_C / 1550.0, "alpha": 0.0,
-        "R_1550": _median([p["R"] for p in _grp]),
-        "E": _E, "nu": _nu, "rho": _rho, "dndT_range": None, "spacer": True,
-        "band_nm": (_lo, _hi),
-        "hyst_pct_fs": HYST_BOUND_PCT_FS, "hyst_src": HYST_SRC_BPF,
-        "note": f"Two-cavity thin-film bandpass filter, n_eff = {_n:.2f} ({len(_grp) // 3} filter types, "
-                f"CWL {_lo:g}\u2013{_hi:g} nm). Temperature shift k = 0.015 nm/\u00b0C as an effective "
-                "dn/dT = n_eff\u00b7k/\u03bb with \u03b1 = 0. Spacer "
-                + ("cryolite (low-index)" if _n < 1.8 else "ZnS (high-index)")
-                + f" of order m = {_ms[0]}\u2013{_ms[-1]}, inferred by thin-film simulation (not published); "
-                "cavity = equivalent spacer L = m\u00b7CWL/(2 n_eff), R from finesse = CWL/(m\u00b7FWHM) "
-                f"({min(p['R'] for p in _grp):.3f}\u2013{max(p['R'] for p in _grp):.3f}).",
-        "basis": "Andover catalogue n*, CWL, FWHM; spacer inferred; R derived",
-    }
+    TEMP_MATERIALS[composite_key(_n)] = _composite_entry(
+        _n, _grp,
+        f"Two-cavity thin-film bandpass filter, n_eff = {_n:.2f} ({len(_grp) // 3} filter types, "
+        f"CWL {_lo:g}–{_hi:g} nm). Temperature shift k = 0.015 nm/°C (middle of the catalogue "
+        "0.01–0.02 nm/°C). Spacer "
+        + ("cryolite (low-index)" if _n < 1.8 else "ZnS (high-index)")
+        + f" of order m = {_ms[0]}–{_ms[-1]}, inferred by thin-film simulation (not published); "
+        "cavity = equivalent spacer L = m·CWL/(2 n_eff), R from finesse = CWL/(m·FWHM) "
+        f"({min(p['R'] for p in _grp):.3f}–{max(p['R'] for p in _grp):.3f}). ",
+        "Andover catalogue n*, CWL, FWHM; spacer inferred; R derived; α from layer stack")
 
 # Newport composites: one material per effective-index group of the sheet
 for _n in NEWPORT_N_EFF:
     _grp = [p for p in NEWPORT_PRODUCTS if p["n_eff"] == _n]
-    _Rmed = _median([p["R"] for p in _grp])
     _lo, _hi = min(p["cwl_nm"] for p in _grp), max(p["cwl_nm"] for p in _grp)
-    TEMP_MATERIALS[composite_key(_n)] = {
-        "label": f"Composite material with n_eff={_n:.2f}",
-        "n_1550": _n, "dn_dT": _n * BPF_SHIFT_NM_PER_C / 1550.0, "alpha": 0.0, "R_1550": _Rmed,
-        "E": 70.0, "nu": 0.20, "rho": 2200.0, "dndT_range": None, "spacer": True,
-        "band_nm": (_lo, _hi),
-        "hyst_pct_fs": HYST_BOUND_PCT_FS, "hyst_src": HYST_SRC_BPF,
-        "note": f"Thin-film bandpass filter, n_eff = {_n:.2f} ({len(_grp)} catalogue filters, CWL {_lo:g}–{_hi:g} nm). "
-                "Temperature shift k = 0.015 nm/°C (middle of 0.01–0.02 nm/°C) as an effective "
-                "dn/dT = n_eff·k/λ with α = 0. R is the equivalent single-cavity reflectivity of the "
-                "selected filter (from F = CWL/FWHM, spacer order m = 1; "
-                f"{min(p['R'] for p in _grp):.3f}–{max(p['R'] for p in _grp):.3f} in this group). "
-                "Cavity = thin-film spacer, L = CWL/(2 n_eff).",
-        "basis": "Newport catalogue n*, CWL, FWHM; R derived",
-    }
+    TEMP_MATERIALS[composite_key(_n)] = _composite_entry(
+        _n, _grp,
+        f"Thin-film bandpass filter, n_eff = {_n:.2f} ({len(_grp)} catalogue filters, CWL {_lo:g}–{_hi:g} nm). "
+        "Temperature shift k = 0.015 nm/°C (middle of Newport's 0.01–0.02 nm/°C). R is the "
+        "equivalent single-cavity reflectivity of the selected filter (from F = CWL/FWHM, spacer order m = 1; "
+        f"{min(p['R'] for p in _grp):.3f}–{max(p['R'] for p in _grp):.3f} in this group). "
+        "Cavity = thin-film spacer, L = CWL/(2 n_eff). Spacer film assumed from n* ("
+        + ("low-index cryolite" if _n < 1.7 else "high-index ZnS") + "; Newport does not publish it). ",
+        "Newport catalogue n*, CWL, FWHM; R derived; α from layer stack")
 
 # dropdown order: glasses, then composites by increasing n_eff
 TEMP_MATERIALS = dict(
@@ -358,20 +482,23 @@ def material_optics(material: str, lam_nm: float, l0_um: float | None = None) ->
     """
     m = TEMP_MATERIALS[material]
     lam_nm = float(lam_nm)
+    E, nu, rho = m["E"], m["nu"], m["rho"]
     if material == "Fused Silica":
         n = n_fused_silica(lam_nm)
-        dndT, alpha, R = m["dn_dT"], m["alpha"], fresnel_R(n)
+        dndT, alpha, R = dndT_fused_silica(lam_nm), m["alpha"], fresnel_R(n)
     elif material == "Borofloat 33":
         n = n_borofloat33(lam_nm)
         dndT, alpha, R = m["dn_dT"], m["alpha"], fresnel_R(n)
-    else:  # composites: effective dn/dT reproduces k = 0.015 nm/degC at any lambda
+    else:  # composites: alpha from the layer stack, dn/dT = rest of the measured shift k
         n = m["n_1550"]
-        dndT, alpha, R = n * BPF_SHIFT_NM_PER_C / lam_nm, 0.0, m["R_1550"]
+        alpha, R = m["alpha"], m["R_1550"]
         if m.get("spacer"):
             prod = spacer_product_for(material, lam_nm, l0_um)
             if prod:
-                R = prod["R"]
-    return dict(n=n, dn_dT=dndT, alpha=alpha, R=R, E=m["E"], nu=m["nu"], rho=m["rho"])
+                R, alpha = prod["R"], prod["alpha_perp"]
+                E, nu, rho = prod["E"], prod["nu"], prod["rho"]
+        dndT = n * (BPF_SHIFT_NM_PER_C / lam_nm - alpha)
+    return dict(n=n, dn_dT=dndT, alpha=alpha, R=R, E=E, nu=nu, rho=rho)
 
 
 def sensitivity_range_pm(material: str, lam_nm: float):
@@ -380,7 +507,11 @@ def sensitivity_range_pm(material: str, lam_nm: float):
     if m["dndT_range"] is None:                       # catalogue 0.01-0.02 nm/degC
         return tuple(1000.0 * k for k in BPF_SHIFT_RANGE_NM_PER_C)
     o = material_optics(material, lam_nm)
-    return tuple(lam_nm * 1e3 * (d / o["n"] + o["alpha"]) for d in m["dndT_range"])
+    if material == "Fused Silica":                    # Rego's spread, scaled to dn/dT(lambda)
+        band = tuple(o["dn_dT"] * f for f in FS_DNDT_REL_BAND)
+    else:
+        band = m["dndT_range"]
+    return tuple(lam_nm * 1e3 * (d / o["n"] + o["alpha"]) for d in band)
 
 
 def material_label(material: str) -> str:
@@ -389,6 +520,120 @@ def material_label(material: str) -> str:
 
 def material_hysteresis_pct(material: str) -> float:
     return float(TEMP_MATERIALS.get(material, {}).get("hyst_pct_fs", HYST_BOUND_PCT_FS))
+
+
+# =============================================================================
+#  Source and method of every coefficient, for the UI
+#  status: "published" (value from a cited source), "derived" (calculated from
+#  listed values), "assumption" (no published value for this part)
+# =============================================================================
+SRC_MALITSON = "Malitson, JOSA 55, 1205 (1965)"
+SRC_LEVITON = "Leviton & Frey, Proc. SPIE 6273, 62732K (2006), Table 6"
+SRC_REGO = "Rego, Sensors 23, 6023 (2023)"
+SRC_CORNING = "Corning HPFS fused silica brochure (2025)"
+SRC_SCHOTT_BF = "SCHOTT BOROFLOAT 33 datasheet"
+SRC_TAKAHASHI = "Takahashi, Appl. Opt. 34, 667 (1995); Kim & Hwangbo, Opt. Express 12, 5634 (2004)"
+SRC_NEWPORT = "Newport 10BPF product pages"
+SRC_ANDOVER = "Andover 2019 standard bandpass catalogue"
+
+
+def _e(x: float, unit: str = " /°C") -> str:
+    return f"{x:.3e}{unit}"
+
+
+def coefficient_sources(material: str, lam_nm: float, l0_um: float | None = None) -> list[dict]:
+    """Every coefficient the calculation uses for a built-in material at lam_nm,
+    with its value, source or method, and status."""
+    o = material_optics(material, lam_nm, l0_um)
+    lam = float(lam_nm)
+    S = lam * 1e3 * (o["dn_dT"] / o["n"] + o["alpha"])
+    rows = []
+
+    def row(q, v, src, status):
+        rows.append({"Quantity": q, "Value": v, "Source / method": src, "Status": status})
+
+    if material == "Fused Silica":
+        row("Refractive index n", f"{o['n']:.5f}", f"Sellmeier equation at {lam:g} nm, {SRC_MALITSON}", "published")
+        row("Thermo-optic dn/dT", _e(o["dn_dT"]),
+            f"Measured for Corning 7980 at 295 K, interpolated in λ ({SRC_LEVITON}: 9.70×10⁻⁶ at 400 nm … "
+            f"8.40×10⁻⁶ at 1200 nm); 8.3×10⁻⁶ at 1550 nm ({SRC_REGO})", "published")
+        row("Thermal expansion α", _e(o["alpha"]),
+            f"{SRC_CORNING}: 0.52 (5–35 °C) and 0.57×10⁻⁶ /°C (0–200 °C); value between them", "published")
+        row("Face reflectivity R", f"{o['R']:.4f}", "Fresnel ((n−1)/(n+1))², uncoated faces", "derived")
+        row("E / ν / ρ", f"{o['E']:g} GPa / {o['nu']:g} / {o['rho']:g} kg/m³", SRC_CORNING, "published")
+    elif material == "Borofloat 33":
+        row("Refractive index n", f"{o['n']:.5f}",
+            f"{SRC_SCHOTT_BF}: 1.47133 at 589.3 nm; silica dispersion ({SRC_MALITSON}) shifted through it",
+            "published + assumption")
+        row("Thermo-optic dn/dT", _e(o["dn_dT"]),
+            "No published value (SCHOTT publishes none; none found in the literature, Dec 2026). "
+            "Engineering estimate, band 1–5×10⁻⁶ /°C", "assumption")
+        row("Thermal expansion α", _e(o["alpha"]), f"{SRC_SCHOTT_BF}: 3.25×10⁻⁶ /K (20–300 °C, ISO 7991)", "published")
+        row("Face reflectivity R", f"{o['R']:.4f}", "Fresnel ((n−1)/(n+1))², uncoated faces", "derived")
+        row("E / ν / ρ", f"{o['E']:g} GPa / {o['nu']:g} / {o['rho']:g} kg/m³", SRC_SCHOTT_BF, "published")
+    else:
+        m = TEMP_MATERIALS[material]
+        prod = spacer_product_for(material, lam, l0_um) if m.get("spacer") else None
+        vendor = SRC_ANDOVER if (prod and prod["company"] == "Andover") else SRC_NEWPORT
+        film = SPACER_FILMS[prod["spacer_film"]] if prod else None
+        sub = FILTER_SUBSTRATES[prod["substrate_glass"]] if prod else None
+        row("Effective index n_eff", f"{o['n']:.2f}", vendor, "published")
+        row("Temperature shift k = dλ/dT", f"{BPF_SHIFT_NM_PER_C:g} nm/°C",
+            f"{SRC_NEWPORT}: 0.01–0.02 nm/°C; middle value, positive and linear assumed", "published (range)")
+        if prod:
+            row("Thermal expansion α (spacer, out-of-plane)", _e(o["alpha"]),
+                f"α⊥ = αf + 2νf/(1−νf)·(αf − αs) ({SRC_TAKAHASHI}) for a {film['label']} "
+                f"(αf = {film['alpha']:.3g} /K, νf = {film['nu']:g}) on {sub['label']} (αs = {sub['alpha']:.3g} /K)",
+                "derived")
+            row("  ↳ spacer film αf", _e(film["alpha"]), film["src_alpha"],
+                "published (bulk)" if film is SPACER_FILMS["ZnS"] else "published (bulk), wide range")
+            row("  ↳ spacer film νf", f"{film['nu']:g}", film["src_nu"],
+                "published (bulk)" if film is SPACER_FILMS["ZnS"] else "assumption")
+            row("  ↳ spacer film", film["label"],
+                ("Andover spacer sheet (inferred by thin-film simulation, not published)"
+                 if prod["company"] == "Andover" else
+                 "Assumed from n* (n* < 1.7 → low-index cryolite spacer, else ZnS); Newport does not publish it"),
+                "assumption")
+            row("  ↳ substrate αs", _e(sub["alpha"]), sub["src"] + ". Substrate not published: fused silica "
+                "assumed for CWL < 400 nm, N-BK7-type crown glass otherwise", "assumption (glass type)")
+        row("Thermo-optic dn/dT (effective)", _e(o["dn_dT"]),
+            "dn/dT = n_eff·(k/λ − α): the rest of the measured shift, so S = λ(dn/dT/n + α) = k exactly"
+            + (f". Bulk {film['label'].split(',')[0]}: {film['dndT_note']}" if film else ""), "derived")
+        row("Face reflectivity R", f"{o['R']:.4f}",
+            (f"Equivalent single cavity of {prod['company']} {prod['model']}: finesse = CWL/(m·FWHM) = "
+             f"{prod['finesse']:.1f}, m = {prod.get('spacer_order', 1)}, R from F = π√R/(1−R)") if prod else
+            "Median equivalent R of the group", "derived")
+        if sub:
+            row("E / ν / ρ", f"{o['E']:g} GPa / {o['nu']:g} / {o['rho']:g} kg/m³",
+                f"Substrate glass ({sub['label']}), almost all of the laminated part; {sub['src']}",
+                "published (glass type assumed)")
+    row("Sensitivity S = λ(dn/dT/n + α)", f"{S:.2f} pm/°C", "From the values above", "derived")
+    row("Hysteresis default", f"≤ {material_hysteresis_pct(material):g} % FS",
+        TEMP_MATERIALS[material]["hyst_src"], "assumption (detection bound)")
+    return rows
+
+
+def product_coefficients(prod: dict, lam_nm: float) -> str:
+    """One line with the thermal and optical coefficients the lab uses for a catalogue product."""
+    mat = prod["material"]
+    o = material_optics(mat, lam_nm, prod["cavity_length_um"] if prod.get("spacer") else None)
+    S = float(lam_nm) * 1e3 * (o["dn_dT"] / o["n"] + o["alpha"])
+    base = (f"at {float(lam_nm):g} nm: n = {o['n']:.4f}, dn/dT = {o['dn_dT']:.3e} /°C, "
+            f"α = {o['alpha']:.3e} /°C, S = {S:.2f} pm/°C")
+    if prod.get("spacer"):
+        film = SPACER_FILMS[prod["spacer_film"]]["label"].split(",")[0]
+        sub = FILTER_SUBSTRATES[prod["substrate_glass"]]["label"]
+        return (base + f", R = {prod['R']:.4f}. α is the out-of-plane expansion of the {film} spacer on "
+                f"{sub} (layer-stack model, film and substrate assumed); dn/dT is the rest of the measured "
+                f"{BPF_SHIFT_NM_PER_C:g} nm/°C shift.")
+    if mat == "Fused Silica":
+        rnote = (f"; the coating's equivalent R ≈ {prod['R']:.3f} (from finesse) is listed, the lab keeps the "
+                 "uncoated-face value" if prod.get("R") else "")
+        return (base + f", R = {o['R']:.4f} (Fresnel){rnote}. Substrate {prod.get('substrate', 'fused silica')}: "
+                "α from Corning HPFS 7980, dn/dT measured (Leviton & Frey 2006; Rego 2023).")
+    if mat == "Borofloat 33":
+        return (base + f", R = {o['R']:.4f} (Fresnel). α from SCHOTT; dn/dT is an estimate (none published).")
+    return base + "."
 
 
 CUSTOM_MATERIAL_KEY = "Custom"

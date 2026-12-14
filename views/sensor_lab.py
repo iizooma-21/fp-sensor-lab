@@ -21,7 +21,7 @@ from core.databases import (
     CUSTOM_MATERIAL_KEY, CUSTOM_FPI_COMPANIES,
     FRINGE_VISIBILITY_VALS, LASER_WAVELENGTHS_NM,
     LASER_LINEWIDTH_PM, LENS_EFLS_MM, RECEIVED_POWER_UW, TIA_GAIN_KOHM,
-    TEMP_MATERIALS, BPF_REVERSIBLE_MAX_C,
+    TEMP_MATERIALS, BPF_REVERSIBLE_MAX_C, coefficient_sources, product_coefficients,
     bpf_transmits, cavity_label, is_composite, is_spacer_composite,
     material_hysteresis_pct, material_label, material_optics, material_products,
     material_radii_mm, material_cavities_mm, spacer_product_for,
@@ -144,6 +144,12 @@ with col_bpf:
             f"\u03b1 = {_opt['alpha']:.3g} /\u00b0C, R = {_opt['R']:.4f}. "
             + TEMP_MATERIALS[material]["note"]
         )
+        with st.expander("Coefficient sources: every value used, where it comes from", expanded=False):
+            st.dataframe(pd.DataFrame(coefficient_sources(material, _lam_now)), hide_index=True,
+                         use_container_width=True)
+            st.caption("published = value from the cited source; derived = calculated from the listed values; "
+                       "assumption = no published value for this part. Full record: "
+                       "docs/MATERIAL_PROPERTY_SOURCES.md.")
         if is_spacer_composite(material):
             _tx = [q for q in material_products(material) if bpf_transmits(q, _lam_now)]
             if not _tx:
@@ -1148,6 +1154,7 @@ with tab_mkt:
                                             f"n_s = {prod['spacer_index']:g}, order m = {prod['spacer_order']} "
                                             f"(plausible {prod['spacer_plausible_m']}), d = {prod['spacer_d_nm']:.0f} nm per "
                                             f"cavity, {prod['cavities']} cavities; confidence {prod['spacer_confidence']}")
+                        st.markdown("**Coefficients used:** " + product_coefficients(prod, _m_lam))
                         _pt = prod.get("peak_T") or (f"≥ {prod['min_T_pct']} %" if prod.get("min_T_pct") else _DASH)
                         st.markdown(f"**Peak transmission:** {_pt}")
                     with col_b:

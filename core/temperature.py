@@ -231,7 +231,7 @@ class FabryPerotTemperature(SensorModel):
         fr    = self.fringe(p)
         out = {
             "Refractive index n":               (n,                    "",              "at the laser wavelength"),
-            "Thermal expansion α":          (alpha * 1e6,          "×10⁻⁶ /K",  "0 = included in dn/dT"),
+            "Thermal expansion α":          (alpha * 1e6,          "×10⁻⁶ /K",  "composites: spacer out-of-plane, layer-stack model"),
             "Thermo-optic dn/dT":               (dndT * 1e5,           "×10⁻⁵ /K",  ""),
             "Face reflectivity R":              (fr["R"],              "",              ""),
             "Wavelength sensitivity S":         (S_pm,                 "pm/°C",    "λ(dn/dT / n + α)"),

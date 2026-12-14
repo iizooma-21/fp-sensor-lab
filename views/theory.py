@@ -103,7 +103,9 @@ with tabs[0]:
         "\\(n\\) is the refractive index, \\(dn/dT\\) the thermo-optic coefficient, "
         "\\(\\alpha\\) the linear thermal-expansion coefficient and \\(R\\) the face reflectivity. "
         "Fused silica and Borofloat 33 use a Sellmeier index, so n depends on the laser wavelength; the composites "
-        "use an effective dn/dT that reproduces the catalogue 0.015 nm/\u00b0C shift at any wavelength. "
+        "use \u03b1 from the layer stack (spacer film on its substrate) and an effective dn/dT that, together with "
+        "\u03b1, reproduces the catalogue 0.015 nm/\u00b0C shift at any wavelength. Every value and its source "
+        "is listed under \u201cCoefficient sources\u201d below the material drop-down in the Sensor Lab. "
         "For the thin-film composites R is the equivalent single-cavity reflectivity of the filter nearest the "
         "wavelength (shown here at 1550 nm, i.e. the longest-wavelength filter of the group)."
     )
@@ -115,7 +117,7 @@ with tabs[0]:
             "Material": mp["label"],
             "n at 1550 nm": f"{o['n']:.5f}",
             "dn/dT [×10⁻⁶ /°C]": f"{o['dn_dT']*1e6:.2f}",
-            "α [×10⁻⁶ /°C]": (f"{o['alpha']*1e6:.2f}" if o["alpha"] else "included in dn/dT"),
+            "α [×10⁻⁶ /°C]": f"{o['alpha']*1e6:.2f}",
             "R": f"{o['R']:.4f}",
             "S at 1550 nm [pm/°C]": f"{1550e3*(o['dn_dT']/o['n']+o['alpha']):.2f}",
             "Hysteresis [% FS]": f"\u2264 {mp['hyst_pct_fs']:g}",
@@ -140,7 +142,11 @@ with tabs[0]:
         "give the *equivalent* R that "
         "reproduces each filter's FWHM. The temperature response uses Newport's centre-wavelength shift "
         "\\(k = d\\lambda_0/dT\\) = 0.01\u20130.02 nm/\u00b0C (0.015 nm/\u00b0C used): "
-        "\\(dn/dT_{\\mathrm{eff}} = n_{\\mathrm{eff}}k/\\lambda\\), \\(\\alpha = 0\\), so \\(S = k\\). "
+        "\\(\\alpha\\) is the out-of-plane thermal expansion of the spacer film clamped by its substrate, "
+        "\\(\\alpha_\\perp = \\alpha_f + \\frac{2\\nu_f}{1-\\nu_f}(\\alpha_f-\\alpha_s)\\) (Takahashi 1995; "
+        "bulk ZnS or cryolite, N-BK7 or fused-silica substrate), and "
+        "\\(dn/dT_{\\mathrm{eff}} = n_{\\mathrm{eff}}(k/\\lambda - \\alpha)\\) is the rest of the measured shift, "
+        "so \\(S = k\\). "
         "The laser has to sit inside the filter passband (|\u03bb \u2212 CWL| \u2264 FWHM/2 + CWL tolerance)."
     )
 
@@ -328,8 +334,9 @@ with tabs[3]:
 
     st.markdown("#### 2. Cavity materials")
     st.markdown(
-        "- **Fused silica**: Malitson Sellmeier n(\u03bb) at 20 \u00b0C; dn/dT = 8.3\u00d710\u207b\u2076 /\u00b0C "
-        "(measured 8.16\u20138.53\u00d710\u207b\u2076 at 1550 nm, used at every wavelength); "
+        "- **Fused silica**: Malitson Sellmeier n(\u03bb) at 20 \u00b0C; dn/dT(\u03bb) measured for Corning 7980 "
+        "(Leviton & Frey 2006: 9.70\u00d710\u207b\u2076 at 400 nm, 8.86 at 600 nm, 8.60 at 800 nm, 8.40 at 1200 nm; "
+        "8.3\u00d710\u207b\u2076 at 1550 nm from Rego 2023; linear interpolation, constant outside 400\u20131550 nm); "
         "\\(\\alpha\\) = 0.55\u00d710\u207b\u2076 /\u00b0C (Corning HPFS 7980); faces uncoated, R = Fresnel "
         "\\(((n-1)/(n+1))^2\\). Coated catalogue etalons are listed in Market Validation, but the calculation "
         "keeps the uncoated-face R.\n"
@@ -338,8 +345,14 @@ with tabs[3]:
         "\\(\\alpha\\) = 3.25\u00d710\u207b\u2076 /\u00b0C; R = Fresnel.\n"
         f"- **Composites (thin-film bandpass filters)**: temperature shift k = {BPF_SHIFT_NM_PER_C:g} nm/\u00b0C, "
         "the middle of the catalogue 0.01\u20130.02 nm/\u00b0C (one family-wide value; no per-model value or sign "
-        "is published; a positive, linear shift is assumed). It is applied as dn/dT = n_eff\u00b7k/\u03bb with "
-        "\\(\\alpha\\) = 0, so S = k at any wavelength. The sensitivity band shown is 10\u201320 pm/\u00b0C.\n"
+        "is published; a positive, linear shift is assumed). \\(\\alpha\\) is the out-of-plane expansion of the "
+        "spacer film clamped by the substrate, \\(\\alpha_\\perp = \\alpha_f + 2\\nu_f/(1-\\nu_f)\\,(\\alpha_f-\\alpha_s)\\) "
+        "(Takahashi 1995; Kim & Hwangbo 2004), with bulk film values (ZnS: \u03b1f = 6.65\u00d710\u207b\u2076, "
+        "\u03bdf = 0.28; cryolite: \u03b1f = 5.2\u00d710\u207b\u2075, \u03bdf = 0.25 assumed) on N-BK7 "
+        "(\u03b1s = 7.1\u00d710\u207b\u2076) or, below 400 nm, fused silica: 6.3\u00d710\u207b\u2076 /\u00b0C for ZnS "
+        "spacers, about 8.2\u00d710\u207b\u2075 /\u00b0C for cryolite spacers. The shift k stays the anchor: "
+        "dn/dT = n_eff\u00b7(k/\u03bb \u2212 \u03b1), negative for cryolite spacers (as expected for a fluoride), "
+        "so S = k exactly. E, \u03bd, \u03c1 are those of the substrate glass. The sensitivity band shown is 10\u201320 pm/\u00b0C.\n"
         "- **Newport composites** (n_eff = 1.47, 1.50, 1.55, 1.79, 2.00): n_eff, CWL, FWHM and minimum peak "
         "transmission from Newport's catalogue (17 models confirmed on the product pages, the rest catalogue "
         "only). Each filter is treated as **one equivalent cavity of spacer order m = 1**: "
@@ -485,8 +498,21 @@ with tabs[4]:
         "19. S. Stolberg-Rohr and G. J. Hawkins, \"Spectral design of temperature-invariant narrow bandpass "
         "filters for the mid-infrared\", *Optics Express* **23**, 580 (2015) \u2014 no residual thermal hysteresis "
         "after 20\u2013200 \u00b0C excursions.\n"
-        "20. H. Takashashi, \"Temperature stability of thin-film narrow-bandpass filters produced by ion-assisted "
-        "deposition\", *Applied Optics* **34**, 667 (1995)."
+        "20. H. Takahashi, \"Temperature stability of thin-film narrow-bandpass filters produced by ion-assisted "
+        "deposition\", *Applied Optics* **34**, 667 (1995) \u2014 out-of-plane film expansion "
+        "\u03b1\u22a5 = \u03b1f + 2\u03bdf/(1\u2212\u03bdf)(\u03b1f \u2212 \u03b1s).\n"
+        "21. S.-H. Kim and C. K. Hwangbo, \"Derivation of the center-wavelength shift of narrow-bandpass filters "
+        "under temperature change\", *Optics Express* **12**, 5634 (2004). https://pubmed.ncbi.nlm.nih.gov/19488197/\n"
+        "22. D. B. Leviton and B. J. Frey, \"Temperature-dependent absolute refractive index measurements of "
+        "synthetic fused silica\", *Proc. SPIE* **6273**, 62732K (2006), arXiv:0805.0091 \u2014 dn/dT of Corning "
+        "7980 at 295 K, 0.4\u20132.6 \u00b5m.\n"
+        "23. Crystran, *Zinc Sulphide (ZnS) MS* datasheet (\u03b1 = 6.5\u00d710\u207b\u2076 /K, E = 74.5 GPa, "
+        "\u03bd = 0.28); Coherent, *Zinc sulfide* (\u03b1 = 6.8\u00d710\u207b\u2076 /K, \u03bd = 0.27); Tydex, "
+        "*CVD ZnS* (dn/dT = 5.4\u00d710\u207b\u2075 /K at 633 nm).\n"
+        "24. D. Dolej\u0161 and D. R. Baker, *Am. Mineral.* **91**, 97 (2006); A. E. Gheribi *et al.*, *ACS Omega* "
+        "**2**, 2224 (2017) \u2014 volume thermal expansion of bulk cryolite.\n"
+        "25. SCHOTT N-BK7 data (Crystran N-BK7 datasheet): \u03b1 = 7.1\u00d710\u207b\u2076 /K, E = 82 GPa, "
+        "\u03bd = 0.206, \u03c1 = 2.51 g/cm\u00b3."
     )
     st.caption(
         "Please verify page numbers and editions against the original sources before citing "
