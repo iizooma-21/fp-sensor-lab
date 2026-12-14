@@ -255,7 +255,31 @@ for _ser, _specs in [("10BPF10", _NP10), ("10BPF25", _NP25), ("10BPF70", _NP70)]
             url=f"https://www.newport.com/p/{_ser}-{_cwl}",
         ))
 
-ALL_BPF_PRODUCTS = ALLUXA_PRODUCTS + ANDOVER_PRODUCTS + NEWPORT_PRODUCTS
+# ---- Edmund Optics: uncoated fused-silica windows (bare solid etalons) ----
+# The fused-silica sensor is modelled as a bare plate whose two uncoated faces
+# (Fresnel R ~ 0.033) form the cavity, so an uncoated, parallel fused-silica window
+# of the right thickness IS the cavity.  Uncoated silica transmits every laser line
+# offered here (375-1550 nm), so these match at any wavelength ("broadband").
+# Data from the Edmund Optics product pages (TECHSPEC, Corning 7980), Dec 2026.
+_EO = dict(company="Edmund Optics", material="Fused Silica", broadband=True,
+           coating="Uncoated", substrate="Corning 7980 fused silica",
+           blocking="None (uncoated)", peak_T="~93% (two bare faces)")
+EDMUND_FS_PRODUCTS = [
+    {**_EO, "model": "63-107", "diameter_mm": 12.5, "radius_um": 6250.0,
+     "filter_thickness_mm": 2.0, "cavity_length_um": 2000.0, "thickness_tol_mm": 0.10,
+     "parallelism": "<5 arcsec", "flatness": "\u03bb/10 TWE (P-V)", "price_usd": 135,
+     "url": "https://www.edmundoptics.com/p/125mm-dia-2mm-thick-uncoated-lambda10-fused-silica-windows/17721/"},
+    {**_EO, "model": "15-308", "diameter_mm": 25.4, "radius_um": 12700.0,
+     "filter_thickness_mm": 2.0, "cavity_length_um": 2000.0, "thickness_tol_mm": 0.38,
+     "parallelism": "<5 arcmin", "flatness": "1\u03bb TWE (P-V)", "price_usd": 86,
+     "url": "https://www.edmundoptics.com/p/254mm-dia-uncoated-1-fused-silica-window/43429/"},
+    {**_EO, "model": "25-249", "diameter_mm": 50.8, "radius_um": 25400.0,
+     "filter_thickness_mm": 2.0, "cavity_length_um": 2000.0, "thickness_tol_mm": 0.38,
+     "parallelism": "<5 arcmin", "flatness": "1\u03bb TWE (P-V)", "price_usd": 132,
+     "url": "https://www.edmundoptics.com/p/508mm-dia-2mm-thick-uncoated-1-fused-silica-window/50758/"},
+]
+
+ALL_BPF_PRODUCTS = ALLUXA_PRODUCTS + ANDOVER_PRODUCTS + NEWPORT_PRODUCTS + EDMUND_FS_PRODUCTS
 
 # --- Derived discrete slider value sets ---
 def _su(it):
@@ -489,8 +513,8 @@ def matching_bpf_products(material: str, radius_um: float, cavity_um: float,
     for p in ALL_BPF_PRODUCTS:
         mat_ok = (material == CUSTOM_MATERIAL_KEY) or product_material_ok(p, material)
         rad_ok = abs(p["radius_um"] - radius_um) / max(radius_um, 1) < 0.5   # within 50%
-        cwl = p.get("cwl_nm", 0)
-        wl_ok = abs(cwl - wavelength_nm) <= tol_nm
+        # an uncoated window has no passband: it works at every laser wavelength
+        wl_ok = p.get("broadband", False) or abs(p.get("cwl_nm", 0) - wavelength_nm) <= tol_nm
         if mat_ok and rad_ok and wl_ok:
             out.append(p)
     return out

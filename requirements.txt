@@ -2,10 +2,11 @@
 # pulls ~3 GB of CUDA libraries that Streamlit Community Cloud cannot use).
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch>=2.2,<3
-streamlit>=1.40,<2
+streamlit>=1.52,<2
 numpy>=1.26
 scipy>=1.11
 pandas>=2.1
 scikit-learn>=1.4
 plotly>=5.20
+fpdf2>=2.7.6
 pillow>=10.0

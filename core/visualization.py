@@ -24,7 +24,7 @@ SIM_MATERIAL = {
     CUSTOM_MATERIAL_KEY: "custom",
 }
 
-FRAME_HEIGHT = 2450   # px; the simulator page scrolls inside the frame on narrow screens
+FRAME_HEIGHT = 2450   # px; only for Streamlit < 1.52, which cannot size an iframe to its content
 
 
 def sensor_values(p: dict, mat: dict, radius_mm, cavity_mm, focal_mm, lam_nm, v0,
@@ -50,9 +50,10 @@ def simulator_html(init: dict | None) -> str:
     html = SIM_HTML.read_text(encoding="utf-8")
     if init:
         hook = ("<script>window.FPI_INIT=" + json.dumps(init) + ";"
-                "document.documentElement.dataset.theme='light';</script>\n")
+                "document.documentElement.dataset.theme='light';document.documentElement.dataset.embed='1';</script>\n")
     else:
-        hook = "<script>document.documentElement.dataset.theme='light';</script>\n"
+        hook = ("<script>document.documentElement.dataset.theme='light';"
+                "document.documentElement.dataset.embed='1';</script>\n")
     # the hook must run before the simulator's own script
     return html.replace("<script>\n{", hook + "<script>\n{", 1)
 
@@ -60,7 +61,9 @@ def simulator_html(init: dict | None) -> str:
 def render(init: dict | None) -> None:
     html = simulator_html(init)
     if hasattr(st, "iframe"):            # Streamlit >= 1.52
-        st.iframe(html, height=FRAME_HEIGHT)
+        # height="content": the frame grows and shrinks with the simulator, so it has no
+        # scrollbar of its own and only the page scrolls
+        st.iframe(html, height="content")
     else:                                # older Streamlit
         import streamlit.components.v1 as components
         components.html(html, height=FRAME_HEIGHT, scrolling=True)
