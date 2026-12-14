@@ -96,7 +96,7 @@ legend{font-weight:700;font-size:16px;padding:0 0 8px}
     <fieldset><legend>FPI parameters</legend>
       <div class="grid">
         <div class="f wide"><label for="mat">Cavity material</label>
-          <select id="mat"><option value="borofloat">Borofloat 33</option><option value="silica">Fused silica</option><option value="bpf145">Composite n_eff=1.45 (Newport BPF)</option><option value="bpf205">Composite n_eff=2.05 (Newport BPF)</option><option value="custom">Custom parameters</option></select></div>
+          <select id="mat"><option value="borofloat">Borofloat 33</option><option value="silica">Fused silica</option><option value="bpf145">Composite material with n_eff=1.45</option><option value="bpf205">Composite material with n_eff=2.05</option><option value="custom">Custom parameters</option></select></div>
         <div class="f"><label for="cn">Refractive index n (at the laser wavelength)</label><input id="cn" type="number" step="any" min="1"></div>
         <div class="f"><label for="cal">Thermal expansion α [×10⁻⁶ /°C]</label><input id="cal" type="number" step="any"></div>
         <div class="f"><label for="cdn">Thermo-optic dn/dT [×10⁻⁵ /°C]</label><input id="cdn" type="number" step="any"></div>
@@ -220,14 +220,25 @@ const MAT={
    ['Thermal expansion α',()=>'0.55×10⁻⁶ /°C','Corning lists 0.52 (5–35 °C) and 0.57 ppm/°C (0–200 °C); value between them',L_COR,'m'],
    ['Face reflectivity R',v=>v.R.toFixed(4),'Uncoated faces, normal incidence: R = ((n−1)/(n+1))²',L_FR,'d']],
   src:'n: Malitson Sellmeier. dn/dT = 8.3×10⁻⁶ /°C (measured 8.16–8.53×10⁻⁶ at 1550 nm, 20 °C). α = 0.55×10⁻⁶ /°C. R: uncoated glass faces (Fresnel).'},
- bpf145:{name:'Composite n_eff=1.45 (Newport BPF)',n:()=>1.45,dndt:lam=>1.45*0.015/lam,alpha:0,R:()=>0.90,sRange:()=>[10,20],sNote:'Newport 0.01–0.02 nm/°C',spec:BPF_SPEC(1.45),
+ bpf145:{name:'Composite material with n_eff=1.45',n:()=>1.45,dndt:lam=>1.45*0.015/lam,alpha:0,R:()=>0.90,sRange:()=>[10,20],sNote:'Newport 0.01–0.02 nm/°C',spec:BPF_SPEC(1.45),
   src:'Thin-film bandpass filter, low-index spacer: n_eff = 1.45. Temperature shift 0.015 nm/°C (middle of Newport\'s 0.01–0.02 nm/°C spec), applied as an effective dn/dT that already includes expansion. R = 0.90 assumed for the dielectric mirror stacks.'},
- bpf205:{name:'Composite n_eff=2.05 (Newport BPF)',n:()=>2.05,dndt:lam=>2.05*0.015/lam,alpha:0,R:()=>0.90,sRange:()=>[10,20],sNote:'Newport 0.01–0.02 nm/°C',spec:BPF_SPEC(2.05),
+ bpf205:{name:'Composite material with n_eff=2.05',n:()=>2.05,dndt:lam=>2.05*0.015/lam,alpha:0,R:()=>0.90,sRange:()=>[10,20],sNote:'Newport 0.01–0.02 nm/°C',spec:BPF_SPEC(2.05),
   src:'Thin-film bandpass filter, high-index spacer: n_eff = 2.05. Temperature shift 0.015 nm/°C (middle of Newport\'s 0.01–0.02 nm/°C spec), applied as an effective dn/dT that already includes expansion. R = 0.90 assumed for the dielectric mirror stacks.'}
 };
 // ---- [Sensor Lab integration] values handed over by the Sensor Lab's Synthesize button ----
 // window.FPI_INIT = {values:{mat,a,L,fl,lam,V0,Pw,lw,G,Tmin,Tmax,Tref}, custom:{n,dndt,alpha,R}|null}
 const INJ=window.FPI_INIT||null;
+// [Sensor Lab integration] a further effective-index composite (e.g. a Newport filter group) handed
+// over as inj_mat:{name,n,k,R,src}: k = temperature shift [nm/°C], applied as dn/dT = n·k/λ, α = 0.
+if(INJ&&INJ.inj_mat){const q=INJ.inj_mat;
+ MAT.inj={name:q.name,n:()=>q.n,dndt:lam=>q.n*q.k/lam,alpha:0,R:()=>q.R,sRange:()=>[10,20],sNote:'catalogue 0.01–0.02 nm/°C',
+  spec:[['Effective index n_eff',()=>q.n.toFixed(2),'Catalogue effective index of the thin-film filter',L_NPS,'m'],
+   ['Temperature shift k = dλ/dT',()=>q.k.toFixed(3)+' nm/°C','Middle of the catalogue 0.01–0.02 nm/°C specification (linear in T)',L_NPS,'m'],
+   ['Effective dn/dT',v=>v.dndt.toExponential(3)+' /°C','Set so the lab reproduces k exactly: dn/dT = n_eff·k/λ','Derived','d'],
+   ['Thermal expansion α_eff',()=>'0 (included in dn/dT)','The catalogue k is a measured total, so it already contains expansion',L_TAK,'d'],
+   ['Face reflectivity R',()=>q.R.toFixed(4),'Equivalent single-cavity reflectivity of the selected filter: F = CWL/FWHM (spacer order m = 1), R from F = π√R/(1−R)','Derived','d']],
+  src:q.src};
+ const o=document.createElement('option');o.value='inj';o.textContent=q.name;$('mat').insertBefore(o,$('mat').querySelector('option[value=custom]'));}
 // Custom material: n, dn/dT, α and R come from the four material fields (same fields as the
 // Sensor Lab's Custom parameters); for a catalogue material those fields show its values, read-only.
 const CF={n:()=>parseFloat($('cn').value),dndt:()=>parseFloat($('cdn').value)*1e-5,alpha:()=>parseFloat($('cal').value)*1e-6,R:()=>parseFloat($('cR').value)};

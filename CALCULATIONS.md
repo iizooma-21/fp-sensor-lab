@@ -21,8 +21,24 @@ S  = λ · (dn/dT / n + α) · 1000        [pm/°C, λ in nm]
 |---|---|---|---|---|---|
 | Fused silica | Malitson Sellmeier, 1.44402 at 1550 nm | 8.3×10⁻⁶ | 0.55×10⁻⁶ | Fresnel ((n−1)/(n+1))², 0.0330 | 9.76 pm/°C |
 | Borofloat 33 | silica Sellmeier + 0.01293, 1.45695 at 1550 nm | 3.0×10⁻⁶ (estimate) | 3.25×10⁻⁶ | Fresnel, 0.0346 | 8.23 pm/°C |
-| Composite n_eff=1.45 (Newport BPF) | 1.45 | n_eff·k/λ (1.40×10⁻⁵ at 1550 nm) | 0 (included in dn/dT) | 0.90 (assumed) | 15.0 pm/°C |
-| Composite n_eff=2.05 (Newport BPF) | 2.05 | n_eff·k/λ (1.98×10⁻⁵ at 1550 nm) | 0 (included in dn/dT) | 0.90 (assumed) | 15.0 pm/°C |
+| Composite material with n_eff=1.45 / 2.05 (Andover) | 1.45 / 2.05 | n_eff·k/λ | 0 (included in dn/dT) | 0.90 (assumed) | 15.0 pm/°C |
+| Composite material with n_eff=1.47 / 1.50 / 1.55 / 1.79 / 2.00 (Newport) | n* from the Newport catalogue | n_eff·k/λ | 0 (included in dn/dT) | equivalent R of the selected filter (0.58–0.97) | 15.0 pm/°C |
+
+**Newport composites.** Each 10BPF filter is treated as one equivalent Fabry–Pérot cavity whose
+spacer (order m = 1) is the cavity:
+
+```
+L0 = m·CWL / (2 n_eff)          (e.g. 10BPF10-630: 630/(2·2.00) = 157.5 nm)
+FSR ≈ CWL / m,   F = FSR / FWHM,   √R = (√(π² + 4F²) − π) / (2F)
+```
+
+The laser must sit inside the passband: |λ − CWL| ≤ FWHM/2 + CWL tolerance. The diaphragm
+resonance uses the laminated part thickness (0.25 in., 0.30 in. for the 310–400 nm models).
+
+**Hysteresis default.** ≤ 0.14 % FS for every built-in material: the detection bound of
+Zhang et al., Micromachines 12, 234 (2021), who saw no hysteresis in a silica FPI over 100–1100 °C
+with 0.02 nm resolution (0.02 nm / ~14 nm full scale). Thin-film filters are reversible below ~125 °C
+(Omega Optical). The calibration sweep defaults to "up and down" so hysteresis is always calculated.
 
 k = 0.015 nm/°C is the middle of Newport's 0.01–0.02 nm/°C centre-wavelength shift, so the
 composites give S = k at any wavelength. In **Custom** mode the user types n, α, dn/dT and R.
@@ -187,37 +203,46 @@ Unambiguous range = FSR / |S|             [°C]
 ```
 
 **Synthesize** accepts a design only when the whole temperature span stays inside one FSR:
-`|S| · (T_max − T_min) < FSR`. Otherwise it reports the widest allowed span and the longest
-allowed cavity `L_max = λ² / (2 n |S| (T_max − T_min))`. The reference temperature must also
-lie between T_min and T_max (the Visualization tab needs it).
+`|S| · (T_max − T_min) < FSR`. The reference temperature must also lie between T_min and
+T_max (the Visualization tab needs it). When the FSR check fails, the error gives:
+
+```
+L_max   = λ² / (2 n |S| ΔT)                  longest cavity for the requested span
+ΔT_max  = FSR / |S|                          widest span for the chosen cavity
+window  ≈ [T_ref − b·ΔT_max, T_ref + (1−b)·ΔT_max],  b = (T_ref − T_min)/ΔT
+FBW_max = ΔT_max / T_ref[K]                  fractional bandwidth from the reference temperature
+```
+
+plus the catalogue radius / cavity pairs of the material with L ≤ L_max. The FSR does not depend
+on the radius; the radius only decides which catalogue cavities exist.
 
 ---
 
 ## 14. Market Matching Criteria
 
-A BPF product is listed in Market Validation when **all** of the following hold:
+Market Validation uses the **synthesized** design. FPI/BPF products must be made of exactly the
+synthesized cavity material and are ranked by
 
-| Criterion | Condition |
-|-----------|-----------|
-| Material | Product material = selected material (Newport 10BPF filters, whose n_eff is not published, are listed under both composites) |
-| Radius | \|r_product − r_selected\| / r_selected < 50 % |
-| Wavelength | \|CWL − λ_laser\| ≤ 100 nm |
+```
+score = |ln(L/L0)| + |ln(r/r0)| + 10·gap/λ
+```
 
-A viewing lens (plano-convex, f = 100–500 mm) is listed when its AR-coating band contains the
-laser wavelength; laser-line (V-coat) lenses are listed when the laser is within 1 % of one of
-their design lines. The focal-length filter defaults to the viewing-lens focal length chosen in
-the Sensor Lab (±2 %).
+where `gap` is the distance from the laser line to the product's usable band (filters:
+|λ − CWL| ≤ FWHM/2 + CWL tolerance; etalons: coating band; uncoated windows: any λ). Products that
+work at the laser are listed first; the 5 closest are shown. For fused silica the LightMachinery
+manufacturing profile is added. Lasers: within ±30 nm, closest wavelength then linewidth.
+Viewing lenses: coating band contains λ (laser-line V-coats within 1 % of a design line), ranked
+by |ln(f/f0)|, lenses at least as wide as the FPI aperture first; same drop-down list as the
+FPI and laser products.
 
 ---
 
-## Known limitation: bandpass-filter cavity lengths
+## Note: bandpass-filter cavity lengths
 
-Catalogue cavity lengths are the filters' **substrate thicknesses** (2–7.9 mm). That is correct
-for the uncoated glass windows (the whole window is the etalon), but the Fabry–Pérot cavity
-of a thin-film bandpass filter (the composites) is its micron-scale spacer layer. With mm-scale
-lengths the composite designs fail the one-FSR check even over ~1–2 °C. Use **Custom
-parameters** with a shorter cavity (e.g. 0.5 mm, as in the material-specification worked
-example) until real spacer thicknesses are added.
+The Newport composites use the filter's thin-film spacer (L0 = CWL/(2 n_eff), a few hundred nm)
+as the cavity, so their FSR is about one CWL and the one-FSR check passes over the whole rated
+range. The Andover composites still use the substrate thickness (5.4–7.9 mm) as the cavity length
+and therefore fail the one-FSR check except over ~1–2 °C.
 
 ---
 

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from .databases import CUSTOM_MATERIAL_KEY
+from .databases import CUSTOM_MATERIAL_KEY, BPF_SHIFT_NM_PER_C, TEMP_MATERIALS, is_composite
 
 SIM_HTML = Path(__file__).resolve().parent.parent / "assets" / "fpi_simulator" / "index.html"
 
@@ -31,18 +31,24 @@ def sensor_values(p: dict, mat: dict, radius_mm, cavity_mm, focal_mm, lam_nm, v0
                   prx_uw, linewidth_pm, tia_kohm, t_min, t_max, t_ref) -> dict:
     """Package the synthesized Sensor Lab values for the simulator."""
     custom = None
+    inj = None
+    mk = p.get("material")
+    if mk not in SIM_MATERIAL and is_composite(mk or "") and mk in TEMP_MATERIALS:
+        inj = dict(name=TEMP_MATERIALS[mk]["label"], n=float(mat["n"]), k=BPF_SHIFT_NM_PER_C,
+                   R=float(mat["R"]), src=TEMP_MATERIALS[mk]["note"])
     if p.get("material") == CUSTOM_MATERIAL_KEY:
         custom = dict(n=float(mat["n"]), dndt=float(mat["dn_dT"]),
                       alpha=float(mat["alpha"]), R=float(mat["R"]))
     return {
         "values": {
-            "mat": SIM_MATERIAL.get(p.get("material"), "silica"),
+            "mat": "inj" if inj else SIM_MATERIAL.get(p.get("material"), "silica"),
             "a": float(radius_mm), "L": float(cavity_mm), "fl": float(focal_mm),
             "lam": float(lam_nm), "V0": float(v0), "Pw": float(prx_uw),
             "lw": float(linewidth_pm), "G": float(tia_kohm),
             "Tmin": float(t_min), "Tmax": float(t_max), "Tref": float(t_ref),
         },
         "custom": custom,
+        "inj_mat": inj,
     }
 
 

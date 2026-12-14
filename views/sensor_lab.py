@@ -21,11 +21,12 @@ from core.databases import (
     CUSTOM_MATERIAL_KEY, CUSTOM_FPI_COMPANIES,
     FRINGE_VISIBILITY_VALS, LASER_WAVELENGTHS_NM,
     LASER_LINEWIDTH_PM, LENS_EFLS_MM, RECEIVED_POWER_UW, TIA_GAIN_KOHM,
-    TEMP_MATERIALS, NEWPORT_BPF_MATERIAL,
-    material_label, material_optics,
-    material_radii_mm, material_cavities_mm,
-    matching_bpf_products, matching_laser_products,
-    matching_lens_products,
+    TEMP_MATERIALS, BPF_REVERSIBLE_MAX_C,
+    bpf_transmits, cavity_label, is_composite, is_spacer_composite,
+    material_hysteresis_pct, material_label, material_optics, material_products,
+    material_radii_mm, material_cavities_mm, newport_product_for,
+    ranked_fpi_products, ranked_laser_products, ranked_lens_products,
+    structural_thickness_mm,
 )
 from core import measurement, visualization
 from core.experiment import ExperimentSettings, add_design_columns, run_experiment
@@ -92,6 +93,8 @@ st.markdown(
 def _dslider(label, options, default, fmt_fn=None, key=None, help=None):
     if default not in options:
         default = min(options, key=lambda v: abs(v - default))
+    if key is not None and key in st.session_state and st.session_state[key] not in options:
+        del st.session_state[key]          # stale value from an earlier option list
     ff = fmt_fn if fmt_fn else (lambda v: f"{v:g}")
     return st.select_slider(label, options=options, value=default,
                              format_func=ff, key=key, help=help)
@@ -141,6 +144,13 @@ with col_bpf:
             f"\u03b1 = {_opt['alpha']:.3g} /\u00b0C, R = {_opt['R']:.4f}. "
             + TEMP_MATERIALS[material]["note"]
         )
+        if is_spacer_composite(material):
+            _tx = [q for q in material_products(material) if bpf_transmits(q, _lam_now)]
+            if not _tx:
+                _lo, _hi = TEMP_MATERIALS[material]["band_nm"]
+                st.warning(f"No catalogue filter of this composite transmits the {_lam_now:g} nm laser "
+                           f"(its filters are centred at {_lo:g}\u2013{_hi:g} nm). Pick a laser line inside "
+                           "a passband or another cavity material.")
         custom_n = custom_alpha = custom_dndT = custom_R = None
     else:
         # --- Custom mode: no material dropdown; the user types the material values ---
@@ -184,8 +194,9 @@ with col_bpf:
         )
     else:
         radii = material_radii_mm(material)
-        # Default to middle of available radii; use previous selection if still valid
-        def_r = radii[len(radii) // 2]
+        # Default to the radius nearest 12.5 mm (the design the Temperature Measurement model was
+        # trained on); use the previous selection if still valid
+        def_r = min(radii, key=lambda v: abs(v - 12.5))
         _prev_r = ss.get(f"sl_radius_{material}")   # Streamlit writes this after first render
         if _prev_r is not None and _prev_r in radii:
             def_r = _prev_r
@@ -205,17 +216,25 @@ with col_bpf:
             format="%.2f", key="inp_cavity_mm",
         )
     else:
-        cavities = material_cavities_mm(material, radius_mm)
-        def_c = cavities[0]
-        _prev_c = ss.get(f"sl_cavity_{material}_{radius_mm}")
+        cavities = material_cavities_mm(material, radius_mm, _lam_now)
+        _spacer = is_spacer_composite(material)
+        if _spacer:   # thin-film filter: default to the filter closest to the laser line
+            _near = newport_product_for(material, _lam_now)
+            def_c = min(cavities, key=lambda c: abs(c * 1000.0 - _near["cavity_length_um"])) if _near else cavities[0]
+        else:   # nearest 2 mm (the trained-model design), else the shortest
+            def_c = min(cavities, key=lambda c: abs(c - 2.0))
+        _ckey = f"sl_cavity_{material}_{radius_mm}" + (f"_{_lam_now:g}" if _spacer else "")
+        _prev_c = ss.get(_ckey)
         if _prev_c is not None and _prev_c in cavities:
             def_c = _prev_c
         cavity_mm = _dslider(
-            "Cavity length L\u2080 [mm]",
+            "Cavity length L\u2080" + (" (thin-film spacer)" if _spacer else " [mm]"),
             options=cavities, default=def_c,
-            fmt_fn=lambda v: f"{v:g} mm",
-            key=f"sl_cavity_{material}_{radius_mm}",
-            help="Optical cavity length — discrete values from product catalogue for this material and radius.",
+            fmt_fn=lambda v: cavity_label(material, v, _lam_now),
+            key=_ckey,
+            help=("Thin-film spacer of a catalogue filter that transmits the laser: L = CWL/(2 n_eff) "
+                  "(spacer order m = 1)." if _spacer else
+                  "Optical cavity length — discrete values from product catalogue for this material and radius."),
         )
 
     # --- Viewing lens (used by the Visualization tab and the lens list) ---
@@ -304,7 +323,8 @@ model = FabryPerotTemperature()
 p_current = model.defaults()
 p_current["material"] = CUSTOM_MATERIAL_KEY if custom_mode else material
 p_current["r_um"]     = float(radius_mm) * 1000.0
-p_current["h_um"]     = float(cavity_mm) * 1000.0
+p_current["h_um"]     = (float(cavity_mm) if custom_mode
+                         else structural_thickness_mm(material, float(cavity_mm), float(lam_nm))) * 1000.0
 p_current["l0_um"]    = float(cavity_mm) * 1000.0
 p_current["lam_nm"]   = float(lam_nm)
 p_current["v0"]       = float(fringe_v)
@@ -336,18 +356,57 @@ if _clicked:
     _m = model._mat(p_current)
     if _m["dn_dT"] == 0:
         _errs.append("dn/dT must not be zero: the temperature is read from the index change \u0394T = \u0394n/(dn/dT).")
-    if not _errs:
-        _chk = model.fsr_check(p_current, xlo, xhi)
-        if not _chk["ok"]:
-            _fix = (f"Narrow the temperature span to under {_chk['unamb_C']:.3g} \u00b0C, or use a cavity no longer "
-                    f"than {_chk['lmax_mm']:.3g} mm")
-            _fix += (" (switch on **Custom parameters** to enter any cavity length; the catalogue products of this "
-                     "material are all longer)." if not custom_mode else ".")
+    if not _errs and not custom_mode and is_spacer_composite(material):
+        _sel = newport_product_for(material, float(lam_nm), float(cavity_mm) * 1000.0)
+        if _sel and not bpf_transmits(_sel, float(lam_nm)):
+            _tx = sorted({q["model"] for q in material_products(material) if bpf_transmits(q, float(lam_nm))})
             _errs.append(
-                f"The temperature range is not within one free spectral range. Over {xlo:g}\u2013{xhi:g} \u00b0C the "
-                f"resonance moves {_chk['dl_pm']:.4g} pm, but the FSR is only {_chk['fsr_pm']:.4g} pm "
-                f"({_chk['fringes']:.2f} fringe spacings), so two temperatures would give the same reading. "
-                f"The unambiguous range of this design is {_chk['unamb_C']:.3g} \u00b0C. " + _fix
+                f"The {_sel['model']} filter (CWL {_sel['cwl_nm']:g} \u00b1 {_sel['cwl_tol_nm']:g} nm, "
+                f"FWHM {_sel['fwhm_nm']:g} nm) does not transmit the {lam_nm:g} nm laser, so the sensor gets no "
+                "signal. "
+                + (f"Filters of this composite that do: {', '.join(_tx)}." if _tx else
+                   "No filter of this composite transmits it: choose a laser line between "
+                   f"{TEMP_MATERIALS[material]['band_nm'][0]:g} and {TEMP_MATERIALS[material]['band_nm'][1]:g} nm "
+                   "that lies inside a passband, or another cavity material."))
+    if not _errs:
+        _chk = model.fsr_check(p_current, xlo, xhi, T_cal)
+        if not _chk["ok"]:
+            _w0, _w1 = _chk["window_C"]
+            _lmax = _chk["lmax_mm"]
+            _lmax_s = (f"{_lmax * 1e6:.4g} nm" if _lmax < 1e-3 else f"{_lmax * 1e3:.4g} \u00b5m"
+                       if _lmax < 1 else f"{_lmax:.4g} mm")
+            _combo = _chk["combos"]
+            if custom_mode:
+                _geo = (f"- **Cavity length:** L\u2080 \u2264 **{_lmax_s}** (now {cavity_mm:g} mm), from "
+                        f"L_max = \u03bb\u00b2/(2\u00b7n\u00b7S\u00b7\u0394T) with n = {_chk['n']:.4g}, "
+                        f"S = {_chk['S_pm']:.4g} pm/\u00b0C, \u0394T = {_chk['span_C']:g} \u00b0C.\n"
+                        "- **Cavity radius:** the FSR does not depend on r, so any radius works; r only sets the "
+                        "aperture and the diaphragm resonance.")
+            else:
+                _ok = ", ".join(f"r = {r:g} mm with L\u2080 = {cavity_label(material, c, lam_nm)}"
+                                for r, c in _combo[:8]) if _combo else ""
+                _geo = (f"- **Cavity length:** L\u2080 \u2264 **{_lmax_s}** (now {cavity_label(material, cavity_mm, lam_nm)}), "
+                        f"from L_max = \u03bb\u00b2/(2\u00b7n\u00b7S\u00b7\u0394T) with n = {_chk['n']:.4g}, "
+                        f"S = {_chk['S_pm']:.4g} pm/\u00b0C, \u0394T = {_chk['span_C']:g} \u00b0C.\n"
+                        "- **Cavity radius:** the FSR does not depend on r; radius only matters because it decides "
+                        "which catalogue cavities exist. "
+                        + (f"Catalogue radius/cavity pairs of {material_label(material)} that satisfy the limit: "
+                           f"{_ok}." if _ok else
+                           f"No catalogue radius/cavity pair of {material_label(material)} is short enough: switch "
+                           "on **Custom parameters** to enter any cavity length, or choose another material."))
+            _errs.append(
+                f"**The temperature range is not within one free spectral range.** Over {xlo:g}\u2013{xhi:g} \u00b0C "
+                f"the resonance moves {_chk['dl_pm']:.4g} pm, but the FSR is only {_chk['fsr_pm']:.4g} pm "
+                f"({_chk['fringes']:.2f} fringe spacings), so two temperatures would give the same reading.\n\n"
+                "**How to fix it (any one is enough):**\n"
+                + _geo + "\n"
+                f"- **Temperature span:** keep \u0394T = T_max \u2212 T_min below **{_chk['unamb_C']:.4g} \u00b0C** "
+                f"(the unambiguous range FSR/S; now {_chk['span_C']:g} \u00b0C). Around the reference "
+                f"{T_cal:g} \u00b0C, keeping its position in the range, that is about "
+                f"**{_w0:.4g} to {_w1:.4g} \u00b0C**.\n"
+                f"- **Fractional bandwidth from the reference temperature:** \u0394T/T_ref must be \u2264 "
+                f"**{100 * _chk['fbw_max']:.3g} %** (T_ref = {T_cal:g} \u00b0C = {T_cal + 273.15:.2f} K); "
+                f"the requested range is {100 * _chk['fbw_req']:.3g} %."
             )
     if _errs:
         ss.synth_error = _errs
@@ -360,6 +419,10 @@ if _clicked:
         ss.synth_T_cal   = T_cal
         ss.synth_custom  = custom_mode
         ss.synth_mat_lbl = material_label(material)
+        ss.synth_material = material
+        ss.synth_radius_mm = float(radius_mm)
+        ss.synth_cavity_mm = float(cavity_mm)
+        ss.synth_focal_mm = float(focal_mm)
         ss.baseline      = None
         # values handed to the Visualization tab
         ss.synth_vis = visualization.sensor_values(
@@ -515,8 +578,9 @@ with tab_cal:
         e1, e2, e3, e4 = st.columns(4)
         n_points  = e1.slider("Calibration levels",    3, 30, 11,  key="np")
         n_rep     = e2.slider("Repeats per level",      2, 100, 10, key="nr")
-        direction = e3.selectbox("Sweep direction", ["up", "down", "up and down"], key="dir",
-                                  help="Use 'up and down' to measure hysteresis.")
+        direction = e3.selectbox("Sweep direction", ["up and down", "up", "down"], key="dir",
+                                  help="'up and down' (default) sweeps the temperature up and back down, "
+                                       "which is needed to calculate hysteresis.")
         seed      = e4.number_input("Random seed", 0, 10_000, 42, key="seed")
 
         f1, f2, f3, f4 = st.columns(4)
@@ -526,9 +590,13 @@ with tab_cal:
         ref_noise = f2.number_input(
             "Reference uncertainty [% FS]", 0.0, 5.0, 0.02, 0.01, key="ref",
             help="Uncertainty of the calibration temperature reference standard.")
+        _mk = p.get("material")
+        _hdef = material_hysteresis_pct(_mk) if _mk in TEMP_MATERIALS else 0.0
         hyst      = f3.number_input(
-            "Hysteresis [% FS]", 0.0, 5.0, 0.0, 0.05, key="hys",
-            help="Peak difference between up- and down-sweeps (requires 'up and down').")
+            "Hysteresis [% FS]", 0.0, 5.0, _hdef, 0.01, key=f"hys_{_mk}",
+            help="Peak difference between the up- and down-sweeps injected into the virtual experiment "
+                 "(requires 'up and down'). Default: the literature bound for the cavity material "
+                 "(see the material note below the table).")
         nscale    = f4.number_input(
             "Noise multiplier", 0.1, 1000.0, 1.0, 0.5, key="ns",
             help="Scales the intrinsic sensor noise (increase to visualise scatter).")
@@ -640,7 +708,7 @@ with tab_cal:
     _fh, _fx = st.columns([5, 1], vertical_alignment="bottom")
     _fh.markdown("#### Datasheet Figures of Merit")
     _fom_ctx = [
-        f"Design: {ss.synth_mat_lbl}, cavity L\u2080 = {p['l0_um'] / 1000:g} mm, radius r = {p['r_um'] / 1000:g} mm, "
+        f"Design: {ss.synth_mat_lbl}, cavity L\u2080 = {p['l0_um'] / 1000:.6g} mm, radius r = {p['r_um'] / 1000:g} mm, "
         f"\u03bb = {p['lam_nm']:g} nm.",
         f"Calibration: {xlo:g}\u2013{xhi:g} \u00b0C, {n_points} levels \u00d7 {n_rep} repeats ({direction}), "
         f"polynomial order {order}{', weighted' if weighted else ''}, seed {int(seed)}.",
@@ -652,6 +720,12 @@ with tab_cal:
         help="Download this table as a PDF.",
     )
     st.markdown(help_ui.meaning_table(_fom_rows), unsafe_allow_html=True)
+    if direction != "up and down":
+        st.caption("Hysteresis is not calculated for a one-way sweep: choose sweep direction "
+                   "**up and down** under *Experiment settings*.")
+    elif p.get("material") in TEMP_MATERIALS:
+        st.caption(f"Hysteresis input: {hyst:g} % FS. Source of the material default: "
+                   + TEMP_MATERIALS[p["material"]]["hyst_src"])
 
     # ---- Fit coefficients ----
     st.markdown("#### Fit Coefficients")
@@ -954,16 +1028,37 @@ with tab_meas:
 # TAB 5 · Market Validation
 # ---------------------------------------------------------------------------
 with tab_mkt:
+    # Everything here uses the SYNTHESIZED design (not the live widgets), so the products
+    # always describe the design whose results are shown above.
+    _m_mat   = ss.get("synth_material", material)
+    _m_cus   = bool(ss.get("synth_custom", False))
+    _m_lam   = float(p["lam_nm"])
+    _m_r_mm  = float(ss.get("synth_radius_mm", p["r_um"] / 1000.0))
+    _m_L_mm  = float(ss.get("synth_cavity_mm", p["l0_um"] / 1000.0))
+    _m_f_mm  = float(ss.get("synth_focal_mm", focal_mm))
+    _m_lw    = float(p["lw_pm"])
+    _m_Lstr  = (f"{_m_L_mm:g} mm" if _m_cus else cavity_label(_m_mat, _m_L_mm, _m_lam))
     st.markdown(
-        "Products from the unified database that match your selected parameters. "
-        "Expand any item to view full specifications and a datasheet link."
+        "Catalogue products that are the **closest match to the synthesized design**: "
+        f"{ss.get('synth_mat_lbl', material_label(_m_mat))}, cavity L₀ = {_m_Lstr}, radius r = {_m_r_mm:g} mm, "
+        f"laser {_m_lam:g} nm, viewing lens f = {_m_f_mm:g} mm. Expand any item for its full specification "
+        "and product page."
     )
+    _DASH = "—"
+    _TOP = 5
 
-    # ---- BPF / FPI Products ----
-    st.markdown("### \U0001f4e6 Matching BPF / FPI Products")
+    def _pct(v):
+        return "exact" if abs(v) < 0.05 else f"{v:+.1f} %"
 
-    if custom_mode:
-        # Custom mode — show specialist fabricators
+    def _lm_profile(expanded=False):
+        _lm = CUSTOM_FPI_COMPANIES["LightMachinery"]
+        with st.expander("\U0001f3ed LightMachinery — manufacturing profile", expanded=expanded):
+            st.markdown(_lm["summary"])
+            st.markdown(f"\U0001f517 **Website:** [{_lm['url']}]({_lm['url']})")
+
+    # ---- FPI / BPF products ----
+    st.markdown("### \U0001f4e6 Matching FPI / BPF Products")
+    if _m_cus:
         st.markdown(
             """
             **Custom parameters selected.** No standard catalogue product exactly matches a custom
@@ -976,159 +1071,181 @@ with tab_mkt:
                 st.markdown(cdata["summary"])
                 st.markdown(f"\U0001f517 **Website:** [{cdata['url']}]({cdata['url']})")
     else:
-        # Standard mode — look up catalogue products
-        matched_bpf = matching_bpf_products(
-            material, float(radius_mm) * 1000.0,
-            float(cavity_mm) * 1000.0, float(lam_nm),
-        )
-        if not matched_bpf:
-            st.warning(
-                "No exact matches found with the current parameters. "
-                "Try adjusting the material, radius, or wavelength."
-            )
+        _ranked = ranked_fpi_products(_m_mat, _m_r_mm * 1000.0, _m_L_mm * 1000.0, _m_lam, top=_TOP)
+        _mlabel = material_label(_m_mat)
+        if not _ranked:
+            st.warning(f"The database has no product made of {_mlabel}.")
         else:
-            by_co: dict[str, list] = {}
-            for prod in matched_bpf:
-                by_co.setdefault(prod["company"], []).append(prod)
-            for co, prods in by_co.items():
-                st.markdown(f"**{co}** \u2014 {len(prods)} matching product(s)")
-                for prod in prods[:20]:
-                    price     = prod.get("price_usd")
-                    price_str = f"  |  **${price}**" if price else ""
-                    _bb = prod.get("broadband", False)
-                    _band = ("uncoated window, any \u03bb" if _bb
-                             else f"CWL {prod.get('cwl_nm','—')}\u202fnm")
-                    with st.expander(
-                        f"\U0001f4e6 {prod.get('model','—')}  |  {_band}{price_str}",
-                        expanded=False,
-                    ):
-                        col_a, col_b = st.columns(2)
-                        with col_a:
-                            st.markdown(f"**Company:** {prod.get('company','—')}")
-                            st.markdown(f"**Model:** `{prod.get('model','—')}`")
-                            if _bb:
-                                st.markdown(f"**Coating:** {prod.get('coating','—')} \u2014 the two bare faces "
-                                            f"form the cavity, so it works at {lam_nm}\u202fnm")
-                                st.markdown(f"**Parallelism:** {prod.get('parallelism','—')}")
-                                st.markdown(f"**Flatness:** {prod.get('flatness','—')}")
-                            else:
-                                st.markdown(f"**CWL:** {prod.get('cwl_nm','—')}\u202fnm "
-                                            f"(\u00b1{prod.get('cwl_tol_nm','—')}\u202fnm)")
-                                st.markdown(f"**FWHM:** {prod.get('fwhm_nm','—')}\u202fnm")
-                            st.markdown(f"**Peak transmission:** {prod.get('peak_T', prod.get('min_T_pct','—'))}")
-                            st.markdown(f"**Material:** {prod.get('material','—')}")
-                        with col_b:
-                            st.markdown(f"**Radius:** {prod.get('radius_um','—')} \u00b5m "
-                                        f"({prod.get('diameter_mm','—')} mm diam.)")
+            st.caption(
+                f"Only products made of the synthesized cavity material ({_mlabel}) are listed, closest first: "
+                f"ranked by the relative difference in cavity length and radius, and products that work at "
+                f"{_m_lam:g} nm come first. Showing the {len(_ranked)} closest."
+            )
+            if not _ranked[0]["transmits"]:
+                st.warning(f"No {_mlabel} product in the database works at {_m_lam:g} nm; "
+                           "the closest ones are shown with the wavelength gap.")
+            for i, prod in enumerate(_ranked, 1):
+                price = prod.get("price_usd")
+                price_str = f"  |  **${price:,.0f}**" if price else ""
+                _kind = prod.get("kind", "bpf")
+                if prod.get("broadband"):
+                    _band = "uncoated window, any λ"
+                elif _kind == "etalon":
+                    _band = f"{prod['band_min_nm']:g}–{prod['band_max_nm']:g} nm"
+                else:
+                    _band = f"CWL {prod.get('cwl_nm', _DASH):g} nm"
+                _Lp = prod["cavity_length_um"] / 1000.0
+                _Lp_s = cavity_label(_m_mat, _Lp, _m_lam) if prod.get("spacer") else f"{_Lp:g} mm"
+                _ok = "✅" if prod["transmits"] else "⚠️"
+                with st.expander(
+                    f"#{i} {_ok} {prod['company']} {prod.get('model', _DASH)}  |  L₀ {_Lp_s}  |  "
+                    f"r {prod['radius_um'] / 1000:g} mm  |  {_band}{price_str}",
+                    expanded=(i == 1),
+                ):
+                    st.markdown(
+                        f"**Match:** cavity {_pct(prod['d_cavity_pct'])}, radius {_pct(prod['d_radius_pct'])}, "
+                        + ("works at the laser wavelength." if prod["transmits"]
+                           else f"laser is {prod['gap_nm']:.0f} nm outside its band.")
+                    )
+                    col_a, col_b = st.columns(2)
+                    with col_a:
+                        st.markdown(f"**Company:** {prod.get('company', _DASH)}"
+                                    + (f" (distributor: {prod['distributor']})" if prod.get("distributor") else ""))
+                        st.markdown(f"**Model:** `{prod.get('model', _DASH)}`")
+                        st.markdown(f"**Material:** {material_label(prod['material'])}")
+                        if prod.get("broadband"):
+                            st.markdown(f"**Coating:** {prod.get('coating', _DASH)} — the two bare faces "
+                                        f"form the cavity, so it works at {_m_lam:g} nm")
+                            st.markdown(f"**Parallelism:** {prod.get('parallelism', _DASH)}")
+                            st.markdown(f"**Flatness:** {prod.get('flatness', _DASH)}")
+                        elif _kind == "etalon":
+                            st.markdown(f"**Series:** {prod['series']} — {prod['substrate']}")
+                            st.markdown(f"**Coating:** {prod['coating']}, band {prod['band_min_nm']:g}–"
+                                        f"{prod['band_max_nm']:g} nm")
+                            _fmin = f"min {prod['finesse_min']:g}, " if prod.get("finesse_min") else ""
+                            st.markdown(f"**Finesse:** {_fmin}typical {prod['finesse']:g} "
+                                        f"(equivalent face R ≈ {prod['R']:.3f})")
+                            st.markdown(f"**FSR:** {prod['fsr_cm1']:g} cm⁻¹ = {prod['fsr_ghz']:g} GHz; "
+                                        f"FWHM ≈ {prod['fwhm_ghz']:g} GHz")
+                            st.markdown(f"**Surface:** figure {prod['flatness']}, quality {prod['surface_quality']}, "
+                                        f"uniformity {prod['parallelism']}")
+                        else:
+                            st.markdown(f"**CWL:** {prod.get('cwl_nm', _DASH):g} nm "
+                                        f"(±{prod.get('cwl_tol_nm', _DASH)} nm)")
+                            st.markdown(f"**FWHM:** {prod.get('fwhm_nm', _DASH):g} nm"
+                                        + (f" (±{prod['fwhm_tol_nm']:g} nm)" if prod.get("fwhm_tol_nm") else ""))
+                            if prod.get("n_eff"):
+                                st.markdown(f"**Effective index n_eff:** {prod['n_eff']:.2f}"
+                                            + (f" ({prod['n_eff_source']})" if prod.get("n_eff_source") else ""))
+                            if prod.get("spacer"):
+                                st.markdown(f"**Equivalent reflectivity R:** {prod['R']:.3f} "
+                                            f"({prod['R_range'][0]:.3f}–{prod['R_range'][1]:.3f} over the FWHM "
+                                            f"tolerance), finesse {prod['finesse']:.1f}, from F = CWL/FWHM with "
+                                            "spacer order m = 1")
+                        _pt = prod.get("peak_T") or (f"≥ {prod['min_T_pct']} %" if prod.get("min_T_pct") else _DASH)
+                        st.markdown(f"**Peak transmission:** {_pt}")
+                    with col_b:
+                        st.markdown(f"**Radius:** {prod['radius_um'] / 1000:g} mm "
+                                    f"({prod.get('diameter_mm', _DASH)} mm diam."
+                                    + (f", clear aperture {prod['clear_aperture_mm']:g} mm" if prod.get("clear_aperture_mm") else "")
+                                    + ")")
+                        if prod.get("spacer"):
+                            st.markdown(f"**Cavity (spacer) length:** {_Lp_s} = CWL/(2 n_eff)")
+                            st.markdown(f"**Part thickness:** {prod['filter_thickness_mm']:.2f} mm "
+                                        f"({prod['thickness_note']})")
+                        else:
                             _tt = prod.get("thickness_tol_mm")
-                            st.markdown(f"**Cavity length:** {prod.get('cavity_length_um','—')} \u00b5m"
-                                        + (f" (\u00b1{_tt * 1000:g} \u00b5m)" if _tt else ""))
-                            st.markdown(f"**Blocking:** {prod.get('blocking','—')}")
-                            if price:
-                                st.markdown(f"**Price:** \U0001f4b0 **${price} USD**")
-                            else:
-                                st.markdown("**Price:** Contact manufacturer")
-                            url = prod.get("url", "")
-                            if url:
-                                st.markdown(f"**Product page:** [{url}]({url})")
+                            _ttol = (f" (±{_tt * 1000:g} µm)" if _tt else
+                                     f" ({prod['thickness_tol']})" if prod.get("thickness_tol") not in (None, "", "not stated") else "")
+                            st.markdown(f"**Cavity length:** {_Lp:g} mm{_ttol}")
+                        if prod.get("blocking"):
+                            st.markdown(f"**Blocking:** {prod['blocking']}")
+                        if prod.get("cwl_temp_shift"):
+                            st.markdown(f"**Temperature shift:** {prod['cwl_temp_shift']}; operating "
+                                        f"{prod.get('op_temp_range', _DASH)}")
+                        if price:
+                            st.markdown(f"**Price:** \U0001f4b0 **${price:,.0f} USD**"
+                                        + (f" ({prod['stock']})" if prod.get("stock") else ""))
+                        else:
+                            st.markdown("**Price:** Contact manufacturer")
+                        url = prod.get("url", "")
+                        if url:
+                            st.markdown(f"**Product page:** [{url}]({url})")
+                        if prod.get("notes"):
+                            st.caption(prod["notes"])
+        if _m_mat == "Fused Silica":
+            st.markdown("**Custom fabrication of fused-silica etalons**")
+            st.caption("LightMachinery also makes fused-silica etalons to order (any thickness, coating and "
+                       "aperture) if no catalogue part fits.")
+            _lm_profile()
 
     # ---- Laser Products ----
     st.markdown("---")
     st.markdown("### \U0001f4a1 Matching Laser Sources")
-    matched_lasers = matching_laser_products(float(lam_nm))
+    matched_lasers = ranked_laser_products(_m_lam, _m_lw, top=_TOP)
     if not matched_lasers:
-        st.warning(f"No laser products found near {lam_nm}\u202fnm in the database.")
+        st.warning(f"No laser products found within ±30 nm of {_m_lam:g} nm in the database.")
     else:
-        st.caption(f"Showing {len(matched_lasers)} product(s) within \u00b130\u202fnm of {lam_nm}\u202fnm.")
-        for prod in matched_lasers:
+        st.caption(f"The {len(matched_lasers)} closest to {_m_lam:g} nm (within ±30 nm), "
+                   f"ties broken by the linewidth nearest {_m_lw:g} pm.")
+        for i, prod in enumerate(matched_lasers, 1):
             with st.expander(
-                f"\U0001f4a1 {prod['manufacturer']} {prod['model']}  |  "
-                f"{prod['wavelength_nm']}\u202fnm  |  {prod['power_mw']}\u202fmW",
-                expanded=False,
+                f"#{i} {prod['manufacturer']} {prod['model']}  |  "
+                f"{prod['wavelength_nm']} nm  |  {prod['power_mw']} mW",
+                expanded=(i == 1),
             ):
+                st.markdown(f"**Match:** wavelength "
+                            + ("exact" if prod["d_lambda_nm"] == 0 else f"{prod['d_lambda_nm']:g} nm off")
+                            + f", linewidth {prod.get('linewidth_pm', _DASH)} pm vs {_m_lw:g} pm synthesized.")
                 col_a, col_b = st.columns(2)
                 with col_a:
                     st.markdown(f"**Manufacturer:** {prod['manufacturer']}")
                     st.markdown(f"**Model:** `{prod['model']}`")
-                    st.markdown(f"**Wavelength:** {prod['wavelength_nm']}\u202fnm")
-                    st.markdown(f"**Output power:** {prod['power_mw']}\u202fmW")
+                    st.markdown(f"**Wavelength:** {prod['wavelength_nm']} nm")
+                    st.markdown(f"**Output power:** {prod['power_mw']} mW")
                 with col_b:
                     st.markdown(f"**Type:** {prod['type']}")
                     st.markdown(f"**Fiber / output:** {prod['fiber']}")
-                    st.markdown(f"**Linewidth:** {prod.get('linewidth_pm','—')}\u202fpm")
+                    st.markdown(f"**Linewidth:** {prod.get('linewidth_pm', _DASH)} pm")
                     st.markdown(f"**Product page:** [{prod['url']}]({prod['url']})")
 
-    # ---- Viewing lenses ----
+    # ---- Viewing lenses (same drop-down format as the FPI and laser lists) ----
     st.markdown("---")
     st.markdown("### \U0001f50d Matching Viewing Lenses")
-    st.caption(
-        f"Lenses whose anti-reflection coating band (or design wavelength) covers the {lam_nm}\u202fnm laser. "
-        "Source: Thorlabs, Edmund Optics, Newport and OptoSigma catalogues (prices as listed in Dec 2026, "
-        "without tax or shipping)."
-    )
-    _efl_opts = ["All focal lengths"] + [f"{v:g} mm" for v in LENS_EFLS_MM]
-    _efl_def  = f"{float(focal_mm):g} mm"
-    l1, l2, l3 = st.columns([1.2, 1.6, 1.2])
-    _efl_sel = l1.selectbox("Focal length", _efl_opts,
-                            index=_efl_opts.index(_efl_def) if _efl_def in _efl_opts else 0,
-                            key="lens_efl",
-                            help="Defaults to the viewing-lens focal length chosen above (\u00b12 %).")
-    _all_l = matching_lens_products(float(lam_nm))
-    _vendors = sorted({q["vendor"] for q in _all_l})
-    _vend_sel = l2.multiselect("Vendor", _vendors, default=_vendors, key="lens_vendor")
-    _min_d = l3.checkbox(
-        f"Diameter \u2265 aperture ({2 * float(radius_mm):g} mm)", value=False, key="lens_dmin",
-        help="Keep only lenses at least as wide as the FPI aperture, so the lens does not clip the beam.")
-    _efl_val = None if _efl_sel == _efl_opts[0] else float(_efl_sel.split()[0])
-    matched_lenses = [
-        q for q in matching_lens_products(float(lam_nm), _efl_val)
-        if q["vendor"] in _vend_sel
-        and (not _min_d or (q["diameter_mm"] or 0) >= 2 * float(radius_mm))
-    ]
+    _ap = 2.0 * _m_r_mm
+    matched_lenses = ranked_lens_products(_m_lam, _m_f_mm, _ap, top=_TOP)
     if not matched_lenses:
-        st.warning(f"No lenses in the database match {lam_nm}\u202fnm with these filters.")
+        st.warning(f"No lens in the database has a coating that covers {_m_lam:g} nm.")
     else:
-        st.caption(f"Showing {len(matched_lenses)} of {len(_all_l)} lens(es) that cover {lam_nm}\u202fnm.")
-        _ldf = pd.DataFrame([{
-            "Vendor": q["vendor"], "Part #": q["part"],
-            "EFL (mm)": q["efl_mm"], "Diameter (mm)": q["diameter_mm"],
-            "Coating band": q["coating"], "Material": q["material"],
-            "Price": q["price"], "Currency": q["currency"],
-            "Availability": q["availability"], "Product page": q["url"],
-        } for q in matched_lenses]).sort_values(["EFL (mm)", "Diameter (mm)", "Price"])
-        _LMAX = 20
-        _DASH = "\u2014"
-        _by_v: dict[str, list] = {}
-        for q in sorted(matched_lenses, key=lambda q: (q["efl_mm"] or 0, q["diameter_mm"] or 0,
-                                                       q["price"] if q["price"] is not None else 1e9)):
-            _by_v.setdefault(q["vendor"], []).append(q)
-        for _v, _qs in _by_v.items():
-            st.markdown(f"**{_v}** \u2014 {len(_qs)} matching lens(es)")
-            for q in _qs[:_LMAX]:
-                _pr = (f"  |  **{q['price']:,.2f} {q['currency']}**" if q["price"] is not None else "")
-                with st.expander(
-                    f"\U0001f50d {q['part']}  |  f = {q['efl_mm']:g}\u202fmm  |  "
-                    f"\u00d8 {q['diameter_mm']:g}\u202fmm{_pr}",
-                    expanded=False,
-                ):
-                    col_a, col_b = st.columns(2)
-                    with col_a:
-                        st.markdown(f"**Vendor:** {q['vendor']}")
-                        st.markdown(f"**Part #:** `{q['part']}`")
-                        st.markdown(f"**Focal length (EFL):** {q['efl_mm']:g}\u202fmm"
-                                    + (f" (BFL {q['bfl_mm']:g}\u202fmm)" if q.get("bfl_mm") else ""))
-                        st.markdown(f"**Diameter:** {q['diameter_mm']:g}\u202fmm")
-                        st.markdown(f"**Material:** {q['material'] or _DASH}")
-                    with col_b:
-                        st.markdown(f"**Coating band:** {q['coating'] or _DASH}")
-                        if q["price"] is not None:
-                            st.markdown(f"**Price:** \U0001f4b0 **{q['price']:,.2f} {q['currency']}**")
-                        else:
-                            st.markdown("**Price:** Contact manufacturer")
-                        st.markdown(f"**Availability:** {q['availability'] or _DASH}")
-                        if q["url"]:
-                            st.markdown(f"**Product page:** [{q['url']}]({q['url']})")
-            if len(_qs) > _LMAX:
-                st.caption(f"{len(_qs) - _LMAX} more from {_v}: narrow the filters above or download the CSV.")
-        st.download_button("Download matching lenses (CSV)", _ldf.to_csv(index=False),
-                           f"lenses_{lam_nm}nm.csv", "text/csv")
+        st.caption(
+            f"The {len(matched_lenses)} closest to f = {_m_f_mm:g} mm among the plano-convex lenses whose "
+            f"coating covers {_m_lam:g} nm; lenses at least as wide as the {_ap:g} mm FPI aperture come "
+            "first. Thorlabs, Edmund Optics, Newport and OptoSigma catalogues, prices as listed in Dec 2026."
+        )
+        for i, q in enumerate(matched_lenses, 1):
+            _pr = (f"  |  **{q['price']:,.2f} {q['currency']}**" if q["price"] is not None else "")
+            with st.expander(
+                f"#{i} {q['vendor']} {q['part']}  |  f = {q['efl_mm']:g} mm  |  "
+                f"Ø {q['diameter_mm']:g} mm{_pr}",
+                expanded=(i == 1),
+            ):
+                st.markdown(f"**Match:** focal length {_pct(q['d_efl_pct'])}; "
+                            + (f"⚠️ narrower than the {_ap:g} mm aperture (clips the beam)."
+                               if q["clips"] else f"covers the {_ap:g} mm aperture."))
+                col_a, col_b = st.columns(2)
+                with col_a:
+                    st.markdown(f"**Vendor:** {q['vendor']}")
+                    st.markdown(f"**Part #:** `{q['part']}`")
+                    st.markdown(f"**Focal length (EFL):** {q['efl_mm']:g} mm"
+                                + (f" (BFL {q['bfl_mm']:g} mm)" if q.get("bfl_mm") else ""))
+                    st.markdown(f"**Diameter:** {q['diameter_mm']:g} mm")
+                    st.markdown(f"**Material:** {q['material'] or _DASH}")
+                with col_b:
+                    st.markdown(f"**Coating band:** {q['coating'] or _DASH}")
+                    if q["price"] is not None:
+                        st.markdown(f"**Price:** \U0001f4b0 **{q['price']:,.2f} {q['currency']}**")
+                    else:
+                        st.markdown("**Price:** Contact manufacturer")
+                    st.markdown(f"**Availability:** {q['availability'] or _DASH}")
+                    if q["url"]:
+                        st.markdown(f"**Product page:** [{q['url']}]({q['url']})")

@@ -44,18 +44,146 @@ def fresnel_R(n: float) -> float:
     return ((n - 1.0) / (n + 1.0)) ** 2
 
 
-# Newport standard BPF: centre-wavelength shift 0.01-0.02 nm/degC -> 0.015 used.
-BPF_SHIFT_NM_PER_C = 0.015
+def finesse_to_R(F: float) -> float:
+    """Mirror reflectivity from the reflective finesse F = pi*sqrt(R)/(1-R)."""
+    sR = (_math.sqrt(_math.pi ** 2 + 4.0 * F * F) - _math.pi) / (2.0 * F)
+    return sR * sR
 
+
+import csv as _csv
+from pathlib import Path as _Path
+
+_DATA = _Path(__file__).with_name("data")
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+# Newport standard BPF: centre-wavelength shift 0.01-0.02 nm/degC -> 0.015 used
+# (assumption A1 of "Newport_BPF_effective_index.xlsx").
+BPF_SHIFT_NM_PER_C = 0.015
+BPF_SHIFT_RANGE_NM_PER_C = (0.010, 0.020)
+
+
+def composite_key(n_eff: float) -> str:
+    return f"Composite n_eff={n_eff:.2f}"
+
+
+def is_composite(material: str) -> bool:
+    return str(material).startswith("Composite")
+
+
+# =============================================================================
+#  Newport 10BPF bandpass filters with their effective index n*
+#  Source: "Newport_BPF_effective_index.xlsx" (Dec 2026), stored as
+#  core/data/newport_bpf.csv.  n*, minimum peak transmission, CWL and FWHM come
+#  from Newport's catalogue table (17 models confirmed on the product pages).
+#  The mirror reflectivity R is NOT published by Newport: the sheet
+#  'Reflectivity' estimates it by treating each filter as one equivalent
+#  Fabry-Perot cavity of spacer order m = 1:
+#      FSR ~ lambda0/m,  F = FSR/FWHM,  R from F = pi*sqrt(R)/(1-R).
+#  The spacer (the actual cavity) has optical thickness m*lambda0/2, so its
+#  physical length is L = lambda0 / (2 n*), a few hundred nanometres.
+# =============================================================================
+NEWPORT_CSV = _DATA / "newport_bpf.csv"
+NEWPORT_SPACER_ORDER = 1
+INCH_MM = 25.4
+
+
+def _load_newport() -> list[dict]:
+    out = []
+    with open(NEWPORT_CSV, newline="", encoding="utf-8") as f:
+        for r in _csv.DictReader(f):
+            cwl, n = float(r["cwl_nm"]), float(r["n_eff"])
+            th_in = _num(r["thickness_in"])
+            th_note = "Newport product page"
+            if th_in is None:   # sheet: 0.30 in. for UV models 310-400 nm, 0.25 in. otherwise
+                th_in = 0.30 if (r["series"] == "10BPF10" and cwl <= 400) else 0.25
+                th_note = "not checked on the product page; series value"
+            out.append(dict(
+                company="Newport", series=r["series"], model=r["model"],
+                cwl_nm=cwl, cwl_tol_nm=float(r["cwl_tol_nm"]),
+                fwhm_nm=float(r["fwhm_nm"]), fwhm_tol_nm=float(r["fwhm_tol_nm"]),
+                min_T_pct=round(100 * float(r["min_peak_T"])),
+                n_eff=n, n_eff_source=r["n_eff_source"], verified=r["verified"],
+                material=composite_key(n), kind="bpf", spacer=True,
+                finesse=float(r["finesse_m1"]), R=float(r["R_nominal"]),
+                R_range=(float(r["R_fwhm_plus_tol"]), float(r["R_fwhm_minus_tol"])),
+                loss_A_max=float(r["loss_A_max"]),
+                # the cavity is the thin-film spacer: L = m*lambda0/(2 n*)
+                cavity_length_um=NEWPORT_SPACER_ORDER * cwl / (2.0 * n) / 1000.0,
+                filter_thickness_mm=th_in * INCH_MM, thickness_note=th_note,
+                diameter_mm=25.4, clear_aperture_mm=20.2, radius_um=10100.0,
+                op_temp_range="−50 to +100 °C", cwl_temp_shift="0.01–0.02 nm/°C",
+                blocking="<0.01% (OD4), X-ray to far IR",
+                price_usd=_num(r["price_usd"]), stock=r["stock"],
+                url=r["url"], notes=r["notes"],
+            ))
+    return out
+
+
+NEWPORT_PRODUCTS = _load_newport()
+NEWPORT_N_EFF = sorted({p["n_eff"] for p in NEWPORT_PRODUCTS})
+
+
+def _median(v):
+    v = sorted(v)
+    k = len(v) // 2
+    return v[k] if len(v) % 2 else 0.5 * (v[k - 1] + v[k])
+
+
+# =============================================================================
+#  Hysteresis (heating vs cooling) of the cavity materials
+#  No vendor publishes a hysteresis figure for these parts (the Newport sheet
+#  lists it under "NOT published").  The literature reports NO measurable
+#  thermal hysteresis for silica and dielectric-coating Fabry-Perot cavities
+#  below their annealing range, so the value used is the detection bound of the
+#  best published test:
+#    Zhang et al., Micromachines 12, 234 (2021), pure-silica FPI, 100-1100 degC:
+#    "no thermal hysteresis was observed" with 0.02 nm readout resolution and
+#    ~14 pm/degC sensitivity -> hysteresis <= 0.02 nm / 14 nm = 0.14 % FS.
+#  Thin-film filters: shifts are fully reversible below ~125 degC (Omega Optical,
+#  "Temperature effects on filter performance"); irreversible annealing shifts
+#  occur between 125 and 550 degC.  Stolberg-Rohr & Hawkins, Opt. Express 23,
+#  580 (2015): no residual thermal hysteresis after 20-200 degC excursions.
+# =============================================================================
+HYST_BOUND_PCT_FS = 0.14
+HYST_SRC_SILICA = ("≤ 0.14 % FS: Zhang et al., Micromachines 12, 234 (2021), silica FPI 100–1100 °C, "
+                   "no hysteresis within the 0.02 nm readout resolution (0.02 nm / ~14 nm full scale).")
+HYST_SRC_BORO = ("No published value for Borofloat 33. Borosilicate FP cavities repeat over heating cycles "
+                 "(Zou et al., Proc. SPIE 8345, 83454V, 2012) and the glass is far below its 518 °C strain "
+                 "point, so the silica bound ≤ 0.14 % FS is used.")
+HYST_SRC_BPF = ("Not published by Newport/Andover. Thin-film filter shifts are fully reversible below ~125 °C "
+                "(Omega Optical) and showed no residual hysteresis after 20–200 °C cycles "
+                "(Stolberg-Rohr & Hawkins, Opt. Express 23, 580, 2015); the detection bound ≤ 0.14 % FS is used. "
+                "Above ~125 °C annealing gives irreversible shifts.")
+BPF_REVERSIBLE_MAX_C = 125.0
+
+
+# =============================================================================
+#  Cavity materials for temperature sensing
+#  Glasses: "FPI Sensor Lab: Cavity Material Specifications" (Dec 2026).
+#  Composites: thin-film bandpass filters described by an effective index n_eff
+#  (Andover 1.45 / 2.05; Newport 1.47, 1.50, 1.55, 1.79, 2.00 from the Newport
+#  effective-index sheet).  n and (for the composites) dn/dT depend on the laser
+#  wavelength, so use material_optics(name, lam_nm) for the optical values.
+#  Static keys: dn_dT / alpha [1/K] (values quoted at 1550 nm), E [GPa],
+#  nu, rho [kg/m^3] (mechanical values only feed the diaphragm-resonance KPI).
+# =============================================================================
 TEMP_MATERIALS = {
     "Fused Silica": {
         "label": "Fused silica",
         "n_1550": 1.44402, "dn_dT": 8.3e-6, "alpha": 0.55e-6, "R_1550": 0.0330,
         "E": 73.0, "nu": 0.17, "rho": 2201.0,
         "dndT_range": (8.16e-6, 8.53e-6),
-        "note": "n from the Malitson Sellmeier equation (any \u03bb); dn/dT = 8.3\u00d710\u207b\u2076 /\u00b0C "
-                "(measured 8.16\u20138.53\u00d710\u207b\u2076 at 1550 nm, Rego 2023); "
-                "\u03b1 = 0.55\u00d710\u207b\u2076 /\u00b0C (Corning HPFS 7980); R = Fresnel, uncoated faces.",
+        "hyst_pct_fs": HYST_BOUND_PCT_FS, "hyst_src": HYST_SRC_SILICA,
+        "note": "n from the Malitson Sellmeier equation (any λ); dn/dT = 8.3×10⁻⁶ /°C "
+                "(measured 8.16–8.53×10⁻⁶ at 1550 nm, Rego 2023); "
+                "α = 0.55×10⁻⁶ /°C (Corning HPFS 7980); R = Fresnel, uncoated faces.",
         "basis": "Measured literature values",
     },
     "Borofloat 33": {
@@ -63,38 +191,83 @@ TEMP_MATERIALS = {
         "n_1550": 1.45695, "dn_dT": 3.0e-6, "alpha": 3.25e-6, "R_1550": 0.0346,
         "E": 64.0, "nu": 0.20, "rho": 2230.0,
         "dndT_range": (1.0e-6, 5.0e-6),
-        "note": "n: SCHOTT 1.47133 at 589.3 nm with silica-shaped dispersion; dn/dT = 3.0\u00d710\u207b\u2076 /\u00b0C "
-                "is an ESTIMATE (SCHOTT publishes none); \u03b1 = 3.25\u00d710\u207b\u2076 /\u00b0C (SCHOTT, 20\u2013300 \u00b0C); "
+        "hyst_pct_fs": HYST_BOUND_PCT_FS, "hyst_src": HYST_SRC_BORO,
+        "note": "n: SCHOTT 1.47133 at 589.3 nm with silica-shaped dispersion; dn/dT = 3.0×10⁻⁶ /°C "
+                "is an ESTIMATE (SCHOTT publishes none); α = 3.25×10⁻⁶ /°C (SCHOTT, 20–300 °C); "
                 "R = Fresnel, uncoated faces.",
         "basis": "SCHOTT datasheet + one estimate",
     },
-    "Composite n_eff=1.45": {
-        "label": "Composite n_eff=1.45 (Newport BPF)",
-        "n_1550": 1.45, "dn_dT": 1.40e-5, "alpha": 0.0, "R_1550": 0.90,
-        "E": 70.0, "nu": 0.20, "rho": 2200.0,
-        "dndT_range": None,
-        "note": "Thin-film bandpass filter, low-index spacer. Temperature shift 0.015 nm/\u00b0C (middle of Newport's "
-                "0.01\u20130.02 nm/\u00b0C) applied as an effective dn/dT = n_eff\u00b7k/\u03bb that already includes "
-                "expansion (\u03b1 = 0). R = 0.90 assumed for the dielectric mirror stacks.",
-        "basis": "Newport temperature-shift specification",
-    },
-    "Composite n_eff=2.05": {
-        "label": "Composite n_eff=2.05 (Newport BPF)",
-        "n_1550": 2.05, "dn_dT": 1.98e-5, "alpha": 0.0, "R_1550": 0.90,
-        "E": 70.0, "nu": 0.25, "rho": 2500.0,
-        "dndT_range": None,
-        "note": "Thin-film bandpass filter, high-index spacer. Temperature shift 0.015 nm/\u00b0C (middle of Newport's "
-                "0.01\u20130.02 nm/\u00b0C) applied as an effective dn/dT = n_eff\u00b7k/\u03bb that already includes "
-                "expansion (\u03b1 = 0). R = 0.90 assumed for the dielectric mirror stacks.",
-        "basis": "Newport temperature-shift specification",
-    },
 }
 
+# Andover composites (n_eff from the Andover 2019 catalogue; R assumed)
+for _n, _E, _nu, _rho in [(1.45, 70.0, 0.20, 2200.0), (2.05, 70.0, 0.25, 2500.0)]:
+    TEMP_MATERIALS[composite_key(_n)] = {
+        "label": f"Composite material with n_eff={_n:.2f}",
+        "n_1550": _n, "dn_dT": _n * BPF_SHIFT_NM_PER_C / 1550.0, "alpha": 0.0, "R_1550": 0.90,
+        "E": _E, "nu": _nu, "rho": _rho, "dndT_range": None, "spacer": False,
+        "hyst_pct_fs": HYST_BOUND_PCT_FS, "hyst_src": HYST_SRC_BPF,
+        "note": f"Thin-film bandpass filter, n_eff = {_n:.2f}. Temperature shift 0.015 nm/°C (middle of the "
+                "0.01–0.02 nm/°C catalogue range) applied as an effective dn/dT = n_eff·k/λ that "
+                "already includes expansion (α = 0). R = 0.90 assumed for the dielectric mirror stacks; "
+                "cavity length = filter thickness.",
+        "basis": "Catalogue temperature shift + assumed R",
+    }
 
-def material_optics(material: str, lam_nm: float) -> dict:
+# Newport composites: one material per effective-index group of the sheet
+for _n in NEWPORT_N_EFF:
+    _grp = [p for p in NEWPORT_PRODUCTS if p["n_eff"] == _n]
+    _Rmed = _median([p["R"] for p in _grp])
+    _lo, _hi = min(p["cwl_nm"] for p in _grp), max(p["cwl_nm"] for p in _grp)
+    TEMP_MATERIALS[composite_key(_n)] = {
+        "label": f"Composite material with n_eff={_n:.2f}",
+        "n_1550": _n, "dn_dT": _n * BPF_SHIFT_NM_PER_C / 1550.0, "alpha": 0.0, "R_1550": _Rmed,
+        "E": 70.0, "nu": 0.20, "rho": 2200.0, "dndT_range": None, "spacer": True,
+        "band_nm": (_lo, _hi),
+        "hyst_pct_fs": HYST_BOUND_PCT_FS, "hyst_src": HYST_SRC_BPF,
+        "note": f"Thin-film bandpass filter, n_eff = {_n:.2f} ({len(_grp)} catalogue filters, CWL {_lo:g}–{_hi:g} nm). "
+                "Temperature shift k = 0.015 nm/°C (middle of 0.01–0.02 nm/°C) as an effective "
+                "dn/dT = n_eff·k/λ with α = 0. R is the equivalent single-cavity reflectivity of the "
+                "selected filter (from F = CWL/FWHM, spacer order m = 1; "
+                f"{min(p['R'] for p in _grp):.3f}–{max(p['R'] for p in _grp):.3f} in this group). "
+                "Cavity = thin-film spacer, L = CWL/(2 n_eff).",
+        "basis": "Newport catalogue n*, CWL, FWHM; R derived",
+    }
+
+# dropdown order: glasses, then composites by increasing n_eff
+TEMP_MATERIALS = dict(
+    [(k, v) for k, v in TEMP_MATERIALS.items() if not is_composite(k)]
+    + sorted([(k, v) for k, v in TEMP_MATERIALS.items() if is_composite(k)], key=lambda kv: kv[1]["n_1550"])
+)
+
+
+def is_spacer_composite(material: str) -> bool:
+    """True for the Newport composites, whose cavity is the thin-film spacer."""
+    return bool(TEMP_MATERIALS.get(material, {}).get("spacer"))
+
+
+def bpf_transmits(prod: dict, lam_nm: float) -> bool:
+    """Laser inside the filter passband (FWHM/2 plus the CWL tolerance)."""
+    return abs(prod["cwl_nm"] - lam_nm) <= prod["fwhm_nm"] / 2.0 + prod.get("cwl_tol_nm", 0.0)
+
+
+def newport_product_for(material: str, lam_nm: float, l0_um: float | None = None) -> dict | None:
+    """Catalogue filter that represents a Newport composite: the one whose spacer
+    length matches l0_um (if given), otherwise the one closest to the laser line."""
+    grp = [p for p in NEWPORT_PRODUCTS if p["material"] == material]
+    if not grp:
+        return None
+    if l0_um:
+        return min(grp, key=lambda p: (abs(p["cavity_length_um"] - l0_um) / l0_um,
+                                       abs(p["cwl_nm"] - lam_nm), p["fwhm_nm"]))
+    return min(grp, key=lambda p: (abs(p["cwl_nm"] - lam_nm), p["fwhm_nm"]))
+
+
+def material_optics(material: str, lam_nm: float, l0_um: float | None = None) -> dict:
     """Optical values of a built-in cavity material at the laser wavelength.
 
     Returns n, dn_dT [1/K], alpha [1/K], R and the mechanical E, nu, rho.
+    For a Newport composite, R is that of the catalogue filter whose spacer
+    length is l0_um (or the filter nearest the laser line).
     """
     m = TEMP_MATERIALS[material]
     lam_nm = float(lam_nm)
@@ -107,20 +280,28 @@ def material_optics(material: str, lam_nm: float) -> dict:
     else:  # composites: effective dn/dT reproduces k = 0.015 nm/degC at any lambda
         n = m["n_1550"]
         dndT, alpha, R = n * BPF_SHIFT_NM_PER_C / lam_nm, 0.0, m["R_1550"]
+        if m.get("spacer"):
+            prod = newport_product_for(material, lam_nm, l0_um)
+            if prod:
+                R = prod["R"]
     return dict(n=n, dn_dT=dndT, alpha=alpha, R=R, E=m["E"], nu=m["nu"], rho=m["rho"])
 
 
 def sensitivity_range_pm(material: str, lam_nm: float):
     """Plausible sensitivity band [pm/degC] from the uncertainty of the inputs."""
     m = TEMP_MATERIALS[material]
-    if m["dndT_range"] is None:                       # Newport 0.01-0.02 nm/degC
-        return (10.0, 20.0)
+    if m["dndT_range"] is None:                       # catalogue 0.01-0.02 nm/degC
+        return tuple(1000.0 * k for k in BPF_SHIFT_RANGE_NM_PER_C)
     o = material_optics(material, lam_nm)
     return tuple(lam_nm * 1e3 * (d / o["n"] + o["alpha"]) for d in m["dndT_range"])
 
 
 def material_label(material: str) -> str:
     return TEMP_MATERIALS.get(material, {}).get("label", material)
+
+
+def material_hysteresis_pct(material: str) -> float:
+    return float(TEMP_MATERIALS.get(material, {}).get("hyst_pct_fs", HYST_BOUND_PCT_FS))
 
 
 CUSTOM_MATERIAL_KEY = "Custom"
@@ -224,37 +405,6 @@ for _diam_str, _radius_um in [("12.5", 6250.0), ("25", 12500.0), ("50", 25000.0)
             url="https://www.andovercorp.com/products/bandpass-filters/",
         ))
 
-# ---- Newport ----
-_NP10 = [(310,2,11,2),(320,2,12,2),(330,2,11,2),(340,2,12,2),(350,2,11,2),(360,2,11,2),
-         (370,2,12,2),(380,2,12,2),(390,2,12,2),(400,2,10,2),(410,2,10,2),(420,2,10,2),
-         (430,2,10,2),(440,2,10,2),(450,2,10,2),(460,2,10,2),(470,2,10,2),(480,2,10,2),
-         (490,2,10,2),(500,2,10,2),(510,2,10,2),(520,2,10,2),(530,2,10,2),(540,2,10,2),
-         (550,2,10,2),(560,2,10,2),(570,2,10,2),(580,2,10,2),(590,2,10,2),(600,2,10,2),
-         (610,2,10,2),(620,2,10,2),(630,2,10,2),(640,2,10,2),(650,2,10,2),(660,2,11,2),
-         (670,2,11,2),(680,2,11,2),(690,2,11,2),(700,2,12,2),(750,2,13,2),(800,2,12,2),
-         (850,2,13,2),(900,2,10,2)]
-_NP25 = [(400,3.5,25,3.5),(450,3.5,25,3.5),(500,3.5,25,3.5),(550,3.5,25,3.5),
-         (600,3.5,25,3.5),(650,3.5,25,3.5),(700,3.5,25,3.5),(750,3.5,25,3.5)]
-_NP70 = [(400,10,70,30),(450,10,70,30),(500,10,70,30),(550,10,70,30),
-         (600,10,70,30),(650,10,70,30),(700,10,70,30),(750,10,70,30)]
-
-# Newport does not publish n_eff for the 10BPF series, so these filters are offered
-# under both composite materials (the composite model is built on Newport's
-# 0.01-0.02 nm/degC temperature-shift specification).
-NEWPORT_BPF_MATERIAL = "Composite (Newport, n_eff not published)"
-NEWPORT_PRODUCTS = []
-for _ser, _specs in [("10BPF10", _NP10), ("10BPF25", _NP25), ("10BPF70", _NP70)]:
-    for _cwl, _ctol, _fwhm, _ftol in _specs:
-        NEWPORT_PRODUCTS.append(dict(
-            company="Newport", series=_ser, model=f"{_ser}-{_cwl}",
-            cwl_nm=_cwl, cwl_tol_nm=_ctol, fwhm_nm=_fwhm, fwhm_tol_nm=_ftol,
-            material=NEWPORT_BPF_MATERIAL, diameter_mm=25.4, clear_aperture_mm=20.2,
-            radius_um=10100.0, cavity_length_um=5000.0,
-            op_temp_range="\u221250 to +100 \u00b0C", cwl_temp_shift="0.01\u20130.02 nm/\u00b0C",
-            blocking="<0.01% (OD4)", price_usd=None,
-            url=f"https://www.newport.com/p/{_ser}-{_cwl}",
-        ))
-
 # ---- Edmund Optics: uncoated fused-silica windows (bare solid etalons) ----
 # The fused-silica sensor is modelled as a bare plate whose two uncoated faces
 # (Fresnel R ~ 0.033) form the cavity, so an uncoated, parallel fused-silica window
@@ -279,7 +429,47 @@ EDMUND_FS_PRODUCTS = [
      "url": "https://www.edmundoptics.com/p/508mm-dia-2mm-thick-uncoated-1-fused-silica-window/50758/"},
 ]
 
-ALL_BPF_PRODUCTS = ALLUXA_PRODUCTS + ANDOVER_PRODUCTS + NEWPORT_PRODUCTS + EDMUND_FS_PRODUCTS
+# ---- LightMachinery off-the-shelf fused-silica solid etalons ----
+# Source: "fused_silica_solid_etalons_off_the_shelf.xlsx" (Dec 2026), stored as
+# core/data/fused_silica_etalons.csv (LightMachinery catalogue, distributed by AMS
+# Technologies).  Solid fused-silica plates with coated faces: the plate thickness
+# is the cavity length and the coating band sets the usable laser wavelengths.
+# The equivalent face reflectivity follows from the typical finesse.
+FS_ETALON_CSV = _DATA / "fused_silica_etalons.csv"
+
+
+def _load_fs_etalons() -> list[dict]:
+    out = []
+    with open(FS_ETALON_CSV, newline="", encoding="utf-8") as f:
+        for r in _csv.DictReader(f):
+            th = float(r["thickness_mm"])
+            od = _num(str(r["outer_diameter_mm"]).split()[0]) or 25.4
+            fin = _num(r["finesse_typical"])
+            out.append(dict(
+                company="LightMachinery", distributor=r["distributor"], model=r["part_number"],
+                series=r["series"], material="Fused Silica", kind="etalon",
+                substrate=r["material"], coating=r["coating_type"],
+                band_min_nm=float(r["wavelength_min_nm"]), band_max_nm=float(r["wavelength_max_nm"]),
+                filter_thickness_mm=th, cavity_length_um=th * 1000.0,
+                thickness_tol=r["thickness_tolerance"],
+                fsr_cm1=_num(r["fsr_cm^-1"]), fsr_ghz=_num(r["fsr_GHz_derived"]),
+                finesse_min=_num(r["finesse_min"]), finesse=fin,
+                R=finesse_to_R(fin) if fin else None, fwhm_ghz=_num(r["fwhm_GHz_derived"]),
+                diameter_mm=od, radius_um=od / 2.0 * 1000.0,
+                clear_aperture_mm=_num(r["clear_aperture_mm"]),
+                peak_T=r["peak_transmission"], flatness=r["surface_figure"],
+                surface_quality=r["surface_quality"], parallelism=r["thickness_uniformity"],
+                test_report=r["test_report"], price_usd=_num(r["price_USD_list"]),
+                availability=r["availability"], url=r["source_url"].split(" ; ")[0],
+                urls=r["source_url"], notes=r["notes"],
+            ))
+    return out
+
+
+LIGHTMACHINERY_FS_PRODUCTS = _load_fs_etalons()
+
+ALL_BPF_PRODUCTS = (ALLUXA_PRODUCTS + ANDOVER_PRODUCTS + NEWPORT_PRODUCTS
+                    + EDMUND_FS_PRODUCTS + LIGHTMACHINERY_FS_PRODUCTS)
 
 # --- Derived discrete slider value sets ---
 def _su(it):
@@ -287,15 +477,13 @@ def _su(it):
 
 ALL_RADII_UM        = _su(p["radius_um"]        for p in ALL_BPF_PRODUCTS)
 ALL_CAVITY_UM       = _su(p["cavity_length_um"] for p in ALL_BPF_PRODUCTS)
-# The material dropdown offers exactly the four specified cavity materials.
+# The material dropdown: the two glasses and every effective-index composite.
 ALL_BPF_MATERIALS   = list(TEMP_MATERIALS.keys())
 
 
 def product_material_ok(prod: dict, material: str) -> bool:
-    """True if a catalogue product is made of / modelled by the given material."""
-    if prod["material"] == material:
-        return True
-    return prod["material"] == NEWPORT_BPF_MATERIAL and material.startswith("Composite")
+    """True if a catalogue product is made of the given cavity material (exact match)."""
+    return prod["material"] == material
 
 # =============================================================================
 #  Laser discrete slider values  (from verified catalogue ranges, Laser.md)
@@ -390,17 +578,7 @@ LASER_PRODUCTS = [
 #  (Thorlabs, Edmund Optics, Newport, OptoSigma catalogues, collected Dec 2026;
 #  source sheet "Plano-Convex Lenses 100-500 mm.xlsx", stored as CSV)
 # =============================================================================
-import csv as _csv
-from pathlib import Path as _Path
-
-LENS_CSV = _Path(__file__).with_name("data") / "lenses_plano_convex.csv"
-
-
-def _num(v):
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
+LENS_CSV = _DATA / "lenses_plano_convex.csv"
 
 
 def _load_lenses() -> list[dict]:
@@ -504,51 +682,148 @@ CUSTOM_FPI_COMPANIES = {
 
 
 # =============================================================================
-#  Market-matching helpers
+#  Market-matching helpers: rank the catalogue by closeness to the synthesized design
 # =============================================================================
-def matching_bpf_products(material: str, radius_um: float, cavity_um: float,
-                           wavelength_nm: float, tol_nm: float = 100.0) -> list[dict]:
-    """Return BPF products matching the given parameters (approximate matching)."""
+def wavelength_gap_nm(prod: dict, wavelength_nm: float) -> float:
+    """0 if the product works at the laser wavelength, else the distance [nm] to its usable band."""
+    if prod.get("broadband"):
+        return 0.0
+    if prod.get("kind") == "etalon":
+        lo, hi = prod["band_min_nm"], prod["band_max_nm"]
+        return max(0.0, lo - wavelength_nm, wavelength_nm - hi)
+    half = prod.get("fwhm_nm", 10.0) / 2.0 + prod.get("cwl_tol_nm", 0.0)
+    return max(0.0, abs(prod.get("cwl_nm", 0.0) - wavelength_nm) - half)
+
+
+def _log_dev(a: float, b: float) -> float:
+    return abs(_math.log(max(a, 1e-12) / max(b, 1e-12)))
+
+
+def ranked_fpi_products(material: str, radius_um: float, cavity_um: float,
+                        wavelength_nm: float, top: int = 5) -> list[dict]:
+    """Catalogue FPI/BPF products of exactly this cavity material, closest first.
+
+    Score = |ln(L/L0)| + |ln(r/r0)| + 10*gap/lambda, where gap is the distance from
+    the laser line to the product's usable band (0 when it transmits the laser).
+    Products that work at the laser wavelength always come first.
+    Each returned dict is a copy with match details: d_cavity_pct, d_radius_pct,
+    gap_nm, transmits, score.
+    """
     out = []
     for p in ALL_BPF_PRODUCTS:
-        mat_ok = (material == CUSTOM_MATERIAL_KEY) or product_material_ok(p, material)
-        rad_ok = abs(p["radius_um"] - radius_um) / max(radius_um, 1) < 0.5   # within 50%
-        # an uncoated window has no passband: it works at every laser wavelength
-        wl_ok = p.get("broadband", False) or abs(p.get("cwl_nm", 0) - wavelength_nm) <= tol_nm
-        if mat_ok and rad_ok and wl_ok:
-            out.append(p)
-    return out
+        if not product_material_ok(p, material):
+            continue
+        gap = wavelength_gap_nm(p, wavelength_nm)
+        score = (_log_dev(p["cavity_length_um"], cavity_um) + _log_dev(p["radius_um"], radius_um)
+                 + 10.0 * gap / max(wavelength_nm, 1.0))
+        out.append(dict(p, d_cavity_pct=100.0 * (p["cavity_length_um"] / cavity_um - 1.0),
+                        d_radius_pct=100.0 * (p["radius_um"] / radius_um - 1.0),
+                        gap_nm=gap, transmits=gap == 0.0, score=score))
+    out.sort(key=lambda q: (not q["transmits"], round(q["score"], 9),
+                            q["price_usd"] if q.get("price_usd") else 1e9))
+    return out[:top] if top else out
+
+
+def matching_bpf_products(material: str, radius_um: float, cavity_um: float,
+                          wavelength_nm: float, tol_nm: float = 100.0) -> list[dict]:
+    """Backwards-compatible wrapper: every product of this material, closest first."""
+    return ranked_fpi_products(material, radius_um, cavity_um, wavelength_nm, top=0)
+
+
+def ranked_laser_products(wavelength_nm: float, linewidth_pm: float | None = None,
+                          top: int = 5, tol_nm: float = 30.0) -> list[dict]:
+    """Lasers within tol_nm of the wavelength, closest wavelength first, then the
+    linewidth nearest the synthesized one (log scale)."""
+    out = []
+    for p in LASER_PRODUCTS:
+        d = abs(p["wavelength_nm"] - wavelength_nm)
+        if d > tol_nm:
+            continue
+        lw = _log_dev(p["linewidth_pm"], linewidth_pm) if linewidth_pm else 0.0
+        out.append(dict(p, d_lambda_nm=d, d_linewidth=lw))
+    out.sort(key=lambda q: (q["d_lambda_nm"], q["d_linewidth"]))
+    return out[:top] if top else out
 
 
 def matching_laser_products(wavelength_nm: float, tol_nm: float = 30.0) -> list[dict]:
     """Return laser products matching the selected wavelength within tolerance."""
-    return [p for p in LASER_PRODUCTS if abs(p["wavelength_nm"] - wavelength_nm) <= tol_nm]
+    return ranked_laser_products(wavelength_nm, None, top=0, tol_nm=tol_nm)
+
+
+def ranked_lens_products(wavelength_nm: float, efl_mm: float, aperture_mm: float,
+                         top: int = 5) -> list[dict]:
+    """Viewing lenses whose coating covers the laser, ranked by closeness of the
+    focal length to the synthesized one; lenses narrower than the FPI aperture
+    (which would clip the beam) are ranked after those that are wide enough, and
+    among equals the diameter nearest the aperture, then the lower price, wins."""
+    out = []
+    for p in matching_lens_products(wavelength_nm):
+        if not p["efl_mm"] or not p["diameter_mm"]:
+            continue
+        clips = p["diameter_mm"] < aperture_mm
+        out.append(dict(p, d_efl_pct=100.0 * (p["efl_mm"] / efl_mm - 1.0), clips=clips,
+                        score=_log_dev(p["efl_mm"], efl_mm)))
+    out.sort(key=lambda q: (round(q["score"], 3), q["clips"], _log_dev(q["diameter_mm"], aperture_mm),
+                            q["price"] if q["price"] is not None else 1e9))
+    return out[:top] if top else out
 
 
 # =============================================================================
 #  Material-specific discrete slider value sets  (units: mm)
 # =============================================================================
 
+def _mm(um: float) -> float:
+    """um -> mm, kept to 6 significant digits (thin-film spacers are ~1e-4 mm)."""
+    return float(f"{um / 1000.0:.6g}")
+
+
 def material_radii_mm(material: str) -> list[float]:
     """Sorted list of unique aperture radii [mm] available for a given material."""
     out = sorted(set(
-        round(p["radius_um"] / 1000.0, 3)
+        _mm(p["radius_um"])
         for p in ALL_BPF_PRODUCTS
         if product_material_ok(p, material)
     ))
     return out if out else [6.25, 10.1, 12.5, 25.0]   # fallback
 
 
-def material_cavities_mm(material: str, radius_mm: float | None = None) -> list[float]:
+def material_products(material: str, radius_mm: float | None = None,
+                      lam_nm: float | None = None) -> list[dict]:
+    """Catalogue products of a material (and radius).  For the Newport composites, whose
+    cavity is the filter's own spacer, only the filters that transmit the laser are kept
+    (all of the group if none does)."""
+    prods = [p for p in ALL_BPF_PRODUCTS
+             if product_material_ok(p, material)
+             and (radius_mm is None or abs(p["radius_um"] / 1000.0 - radius_mm) < 0.5)]
+    if lam_nm and is_spacer_composite(material):
+        ok = [p for p in prods if bpf_transmits(p, lam_nm)]
+        prods = ok or prods
+    return prods
+
+
+def material_cavities_mm(material: str, radius_mm: float | None = None,
+                         lam_nm: float | None = None) -> list[float]:
     """Sorted list of unique cavity lengths [mm] available for a material (and optionally radius)."""
-    out = sorted(set(
-        round(p["cavity_length_um"] / 1000.0, 3)
-        for p in ALL_BPF_PRODUCTS
-        if product_material_ok(p, material)
-        and (radius_mm is None
-             or abs(p["radius_um"] / 1000.0 - radius_mm) < 0.5)
-    ))
+    out = sorted(set(_mm(p["cavity_length_um"]) for p in material_products(material, radius_mm, lam_nm)))
     return out if out else [2.0, 3.3, 5.0, 5.4, 5.9, 6.4, 6.9, 7.9]   # fallback
+
+
+def cavity_label(material: str, cavity_mm: float, lam_nm: float | None = None) -> str:
+    """Slider label: mm for plates, nm plus the filter model for thin-film spacers."""
+    if is_spacer_composite(material):
+        prod = newport_product_for(material, lam_nm or 600.0, cavity_mm * 1000.0)
+        return f"{cavity_mm * 1e6:.1f} nm" + (f" ({prod['model']})" if prod else "")
+    return f"{cavity_mm:g} mm"
+
+
+def structural_thickness_mm(material: str, cavity_mm: float, lam_nm: float | None = None) -> float:
+    """Thickness used for the diaphragm resonance: the plate itself, or for a thin-film
+    filter the whole laminated part (0.25 / 0.30 in.)."""
+    if is_spacer_composite(material):
+        prod = newport_product_for(material, lam_nm or 600.0, cavity_mm * 1000.0)
+        if prod:
+            return prod["filter_thickness_mm"]
+    return float(cavity_mm)
 
 
 # All built-in materials (kept for backwards compatibility)
