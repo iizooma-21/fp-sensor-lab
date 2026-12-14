@@ -37,6 +37,13 @@ from core.temperature import FabryPerotTemperature
 PLOT_CFG = {"displaylogo": False, "toImageButtonOptions": {"format": "png", "scale": 2}}
 
 
+@st.cache_data(show_spinner=False, max_entries=16)
+def _fom_pdf(rows: tuple, ctx: tuple) -> bytes:
+    from core.pdf_export import table_pdf
+    return table_pdf("Datasheet Figures of Merit", [dict(r) for r in rows], list(ctx),
+                     col_widths=(28, 14, 10, 48))
+
+
 def _show(fig):
     st.plotly_chart(fig, use_container_width=True, config=PLOT_CFG, theme=None)
 
@@ -252,7 +259,7 @@ with col_laser:
         help="Optical power incident on the photodetector after all coupling losses.",
     )
     linewidth_pm = _dslider(
-        "Laser linewidth [\u0394\u03bb pm]",
+        "Laser linewidth \u0394\u03bb [pm]",
         options=LASER_LINEWIDTH_PM, default=1.0,
         fmt_fn=lambda v: f"{v:g} pm",
         key="sl_lw",
@@ -590,7 +597,6 @@ with tab_cal:
     )
 
     # ---- Datasheet figures of merit ----
-    st.markdown("#### Datasheet Figures of Merit")
     fom = [
         ("Sensitivity S",                       s_disp,                        model.s_unit,
          "slope of the calibration curve"),
@@ -624,16 +630,28 @@ with tab_cal:
         ("Adjusted R\u00b2",                    f"{res.r2_adj:.6f}",            "",
          "R\u00b2 penalised for model complexity"),
     ]
-    st.markdown(
-        help_ui.meaning_table([
-            {"Quantity": a,
-             "Value": (fmt(b) if not isinstance(b, str) else b),
-             "Unit": c,
-             "What it means": glossary.short(a)}
-            for a, b, c, _n in fom
-        ]),
-        unsafe_allow_html=True,
+    _fom_rows = [
+        {"Quantity": a,
+         "Value": (fmt(b) if not isinstance(b, str) else b),
+         "Unit": c,
+         "What it means": glossary.short(a)}
+        for a, b, c, _n in fom
+    ]
+    _fh, _fx = st.columns([5, 1], vertical_alignment="bottom")
+    _fh.markdown("#### Datasheet Figures of Merit")
+    _fom_ctx = [
+        f"Design: {ss.synth_mat_lbl}, cavity L\u2080 = {p['l0_um'] / 1000:g} mm, radius r = {p['r_um'] / 1000:g} mm, "
+        f"\u03bb = {p['lam_nm']:g} nm.",
+        f"Calibration: {xlo:g}\u2013{xhi:g} \u00b0C, {n_points} levels \u00d7 {n_rep} repeats ({direction}), "
+        f"polynomial order {order}{', weighted' if weighted else ''}, seed {int(seed)}.",
+    ]
+    _fx.download_button(
+        "Export", _fom_pdf(tuple(tuple(r.items()) for r in _fom_rows), tuple(_fom_ctx)),
+        "datasheet_figures_of_merit.pdf", "application/pdf",
+        icon=":material/picture_as_pdf:", use_container_width=True, key="fom_export",
+        help="Download this table as a PDF.",
     )
+    st.markdown(help_ui.meaning_table(_fom_rows), unsafe_allow_html=True)
 
     # ---- Fit coefficients ----
     st.markdown("#### Fit Coefficients")
@@ -977,24 +995,34 @@ with tab_mkt:
                 for prod in prods[:20]:
                     price     = prod.get("price_usd")
                     price_str = f"  |  **${price}**" if price else ""
+                    _bb = prod.get("broadband", False)
+                    _band = ("uncoated window, any \u03bb" if _bb
+                             else f"CWL {prod.get('cwl_nm','—')}\u202fnm")
                     with st.expander(
-                        f"\U0001f4e6 {prod.get('model','—')}  |  "
-                        f"CWL {prod.get('cwl_nm','—')}\u202fnm{price_str}",
+                        f"\U0001f4e6 {prod.get('model','—')}  |  {_band}{price_str}",
                         expanded=False,
                     ):
                         col_a, col_b = st.columns(2)
                         with col_a:
                             st.markdown(f"**Company:** {prod.get('company','—')}")
                             st.markdown(f"**Model:** `{prod.get('model','—')}`")
-                            st.markdown(f"**CWL:** {prod.get('cwl_nm','—')}\u202fnm "
-                                        f"(\u00b1{prod.get('cwl_tol_nm','—')}\u202fnm)")
-                            st.markdown(f"**FWHM:** {prod.get('fwhm_nm','—')}\u202fnm")
+                            if _bb:
+                                st.markdown(f"**Coating:** {prod.get('coating','—')} \u2014 the two bare faces "
+                                            f"form the cavity, so it works at {lam_nm}\u202fnm")
+                                st.markdown(f"**Parallelism:** {prod.get('parallelism','—')}")
+                                st.markdown(f"**Flatness:** {prod.get('flatness','—')}")
+                            else:
+                                st.markdown(f"**CWL:** {prod.get('cwl_nm','—')}\u202fnm "
+                                            f"(\u00b1{prod.get('cwl_tol_nm','—')}\u202fnm)")
+                                st.markdown(f"**FWHM:** {prod.get('fwhm_nm','—')}\u202fnm")
                             st.markdown(f"**Peak transmission:** {prod.get('peak_T', prod.get('min_T_pct','—'))}")
                             st.markdown(f"**Material:** {prod.get('material','—')}")
                         with col_b:
                             st.markdown(f"**Radius:** {prod.get('radius_um','—')} \u00b5m "
                                         f"({prod.get('diameter_mm','—')} mm diam.)")
-                            st.markdown(f"**Cavity length:** {prod.get('cavity_length_um','—')} \u00b5m")
+                            _tt = prod.get("thickness_tol_mm")
+                            st.markdown(f"**Cavity length:** {prod.get('cavity_length_um','—')} \u00b5m"
+                                        + (f" (\u00b1{_tt * 1000:g} \u00b5m)" if _tt else ""))
                             st.markdown(f"**Blocking:** {prod.get('blocking','—')}")
                             if price:
                                 st.markdown(f"**Price:** \U0001f4b0 **${price} USD**")
@@ -1032,7 +1060,7 @@ with tab_mkt:
 
     # ---- Viewing lenses ----
     st.markdown("---")
-    st.markdown("### \U0001f50d Matching Viewing Lenses (plano-convex, f = 100\u2013500 mm)")
+    st.markdown("### \U0001f50d Matching Viewing Lenses")
     st.caption(
         f"Lenses whose anti-reflection coating band (or design wavelength) covers the {lam_nm}\u202fnm laser. "
         "Source: Thorlabs, Edmund Optics, Newport and OptoSigma catalogues (prices as listed in Dec 2026, "
@@ -1068,12 +1096,39 @@ with tab_mkt:
             "Price": q["price"], "Currency": q["currency"],
             "Availability": q["availability"], "Product page": q["url"],
         } for q in matched_lenses]).sort_values(["EFL (mm)", "Diameter (mm)", "Price"])
-        st.dataframe(
-            _ldf, hide_index=True, use_container_width=True,
-            column_config={
-                "Product page": st.column_config.LinkColumn("Product page", display_text="Open"),
-                "Price": st.column_config.NumberColumn("Price", format="%.2f"),
-            },
-        )
+        _LMAX = 20
+        _DASH = "\u2014"
+        _by_v: dict[str, list] = {}
+        for q in sorted(matched_lenses, key=lambda q: (q["efl_mm"] or 0, q["diameter_mm"] or 0,
+                                                       q["price"] if q["price"] is not None else 1e9)):
+            _by_v.setdefault(q["vendor"], []).append(q)
+        for _v, _qs in _by_v.items():
+            st.markdown(f"**{_v}** \u2014 {len(_qs)} matching lens(es)")
+            for q in _qs[:_LMAX]:
+                _pr = (f"  |  **{q['price']:,.2f} {q['currency']}**" if q["price"] is not None else "")
+                with st.expander(
+                    f"\U0001f50d {q['part']}  |  f = {q['efl_mm']:g}\u202fmm  |  "
+                    f"\u00d8 {q['diameter_mm']:g}\u202fmm{_pr}",
+                    expanded=False,
+                ):
+                    col_a, col_b = st.columns(2)
+                    with col_a:
+                        st.markdown(f"**Vendor:** {q['vendor']}")
+                        st.markdown(f"**Part #:** `{q['part']}`")
+                        st.markdown(f"**Focal length (EFL):** {q['efl_mm']:g}\u202fmm"
+                                    + (f" (BFL {q['bfl_mm']:g}\u202fmm)" if q.get("bfl_mm") else ""))
+                        st.markdown(f"**Diameter:** {q['diameter_mm']:g}\u202fmm")
+                        st.markdown(f"**Material:** {q['material'] or _DASH}")
+                    with col_b:
+                        st.markdown(f"**Coating band:** {q['coating'] or _DASH}")
+                        if q["price"] is not None:
+                            st.markdown(f"**Price:** \U0001f4b0 **{q['price']:,.2f} {q['currency']}**")
+                        else:
+                            st.markdown("**Price:** Contact manufacturer")
+                        st.markdown(f"**Availability:** {q['availability'] or _DASH}")
+                        if q["url"]:
+                            st.markdown(f"**Product page:** [{q['url']}]({q['url']})")
+            if len(_qs) > _LMAX:
+                st.caption(f"{len(_qs) - _LMAX} more from {_v}: narrow the filters above or download the CSV.")
         st.download_button("Download matching lenses (CSV)", _ldf.to_csv(index=False),
                            f"lenses_{lam_nm}nm.csv", "text/csv")

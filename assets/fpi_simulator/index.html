@@ -22,6 +22,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument S
 h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
 h2{font-size:17px;margin:0 0 10px}
 p.lead{margin:0;color:var(--mut);max-width:72ch}
+/* [Sensor Lab integration] embedded in the Visualization tab: no own header, page-coloured, no inner padding */
+:root[data-embed]{--bg:#ffffff;--panel:#ffffff}
+:root[data-embed] body{background:transparent;overflow:hidden}
+:root[data-embed] header.band{display:none}
+:root[data-embed] .band{padding:0 0 20px;max-width:none}
+:root[data-embed] .f input:disabled{color:var(--mut);background:#f6f6f6}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -90,15 +96,20 @@ legend{font-weight:700;font-size:16px;padding:0 0 8px}
     <fieldset><legend>FPI parameters</legend>
       <div class="grid">
         <div class="f wide"><label for="mat">Cavity material</label>
-          <select id="mat"><option value="borofloat">Borofloat 33</option><option value="silica">Fused silica</option><option value="bpf145">Composite n_eff=1.45 (Newport BPF)</option><option value="bpf205">Composite n_eff=2.05 (Newport BPF)</option></select></div>
-        <div class="f"><label for="a">Diaphragm radius [mm]</label><input id="a" type="number" step="any" min="0"></div>
-        <div class="f"><label for="L">Cavity length [mm]</label><input id="L" type="number" step="any" min="0"></div>
-        <div class="f wide"><label for="fl">Viewing lens focal length [mm]</label><input id="fl" type="number" step="any" min="0"></div>
+          <select id="mat"><option value="borofloat">Borofloat 33</option><option value="silica">Fused silica</option><option value="bpf145">Composite n_eff=1.45 (Newport BPF)</option><option value="bpf205">Composite n_eff=2.05 (Newport BPF)</option><option value="custom">Custom parameters</option></select></div>
+        <div class="f"><label for="cn">Refractive index n (at the laser wavelength)</label><input id="cn" type="number" step="any" min="1"></div>
+        <div class="f"><label for="cal">Thermal expansion α [×10⁻⁶ /°C]</label><input id="cal" type="number" step="any"></div>
+        <div class="f"><label for="cdn">Thermo-optic dn/dT [×10⁻⁵ /°C]</label><input id="cdn" type="number" step="any"></div>
+        <div class="f"><label for="cR">Face reflectivity R</label><input id="cR" type="number" step="any" min="0" max="1"></div>
+        <div class="f wide"><small id="cnote"></small></div>
+        <div class="f"><label for="a">Diaphragm radius r [mm]</label><input id="a" type="number" step="any" min="0"></div>
+        <div class="f"><label for="L">Cavity length L₀ [mm]</label><input id="L" type="number" step="any" min="0"></div>
+        <div class="f wide"><label for="fl">Viewing lens focal length f [mm]</label><input id="fl" type="number" step="any" min="0"></div>
       </div>
     </fieldset>
     <fieldset><legend>Laser parameters</legend>
       <div class="grid">
-        <div class="f"><label for="lam">Laser wavelength [nm]</label><input id="lam" type="number" step="any"></div>
+        <div class="f"><label for="lam">Laser wavelength λ [nm]</label><input id="lam" type="number" step="any"></div>
         <div class="f"><label for="V0">Intrinsic fringe visibility V₀</label><input id="V0" type="number" step="any" min="0" max="1"></div>
         <div class="f"><label for="Pw">Received optical power [µW]</label><input id="Pw" type="number" step="any" min="0"></div>
         <div class="f"><label for="lw">Laser linewidth Δλ [pm]</label><input id="lw" type="number" step="any" min="0"></div>
@@ -107,8 +118,8 @@ legend{font-weight:700;font-size:16px;padding:0 0 8px}
     </fieldset>
     <fieldset><legend>Measurement settings</legend>
       <div class="grid">
-        <div class="f"><label for="Tmin">Temperature minimum [°C]</label><input id="Tmin" type="number" step="any"></div>
-        <div class="f"><label for="Tmax">Temperature maximum [°C]</label><input id="Tmax" type="number" step="any"></div>
+        <div class="f"><label for="Tmin">Temperature min [°C]</label><input id="Tmin" type="number" step="any"></div>
+        <div class="f"><label for="Tmax">Temperature max [°C]</label><input id="Tmax" type="number" step="any"></div>
         <div class="f"><label for="Tref">Reference temperature [°C]</label><input id="Tref" type="number" step="any"></div>
       </div>
     </fieldset>
@@ -217,17 +228,30 @@ const MAT={
 // ---- [Sensor Lab integration] values handed over by the Sensor Lab's Synthesize button ----
 // window.FPI_INIT = {values:{mat,a,L,fl,lam,V0,Pw,lw,G,Tmin,Tmax,Tref}, custom:{n,dndt,alpha,R}|null}
 const INJ=window.FPI_INIT||null;
-if(INJ&&INJ.custom){const c=INJ.custom,su=lam=>lam*1e3*(c.dndt/c.n+c.alpha),UI='Entered in the Sensor Lab (Custom parameters)';
- MAT.custom={name:'Custom (from Sensor Lab)',n:()=>c.n,dndt:()=>c.dndt,alpha:c.alpha,R:()=>c.R,sRange:lam=>[su(lam),su(lam)],sNote:'user-entered values',
+// Custom material: n, dn/dT, α and R come from the four material fields (same fields as the
+// Sensor Lab's Custom parameters); for a catalogue material those fields show its values, read-only.
+const CF={n:()=>parseFloat($('cn').value),dndt:()=>parseFloat($('cdn').value)*1e-5,alpha:()=>parseFloat($('cal').value)*1e-6,R:()=>parseFloat($('cR').value)};
+{const UI='Entered in the Custom parameters fields',su=lam=>lam*1e3*(CF.dndt()/CF.n()+CF.alpha());
+ MAT.custom={name:'Custom parameters',custom:true,n:()=>CF.n(),dndt:()=>CF.dndt(),get alpha(){return CF.alpha()},R:()=>CF.R(),sRange:lam=>[su(lam),su(lam)],sNote:'user-entered values',
   spec:[['Refractive index n',v=>v.n0.toFixed(5),UI,'User input','u'],['Thermo-optic dn/dT',v=>v.dndt.toExponential(3)+' /°C',UI,'User input','u'],
    ['Thermal expansion α',v=>v.alpha.toExponential(3)+' /°C',UI,'User input','u'],['Face reflectivity R',v=>v.R.toFixed(4),UI,'User input','u']],
-  src:'Custom values entered in the Sensor Lab: n, dn/dT, α and R are used as typed, at every wavelength.'};
- const o=document.createElement('option');o.value='custom';o.textContent=MAT.custom.name;$('mat').appendChild(o)}
+  src:'Custom values: n, dn/dT, α and R are used as typed, at every wavelength.'}}
+// show the selected material's values in the material fields; editable only for Custom parameters
+function matFields(){const k=$('mat').value,m=MAT[k],cus=!!m.custom;
+ for(const id of ['cn','cal','cdn','cR'])$(id).disabled=!cus;
+ $('cnote').textContent=cus?'Custom parameters: type your own material values (used at every wavelength).'
+  :'Values of '+m.name+' at the laser wavelength. Choose Custom parameters to edit them.';
+ if(cus)return;const lam=parseFloat($('lam').value);if(!isFinite(lam))return;const n=m.n(lam);
+ $('cn').value=n.toFixed(5);$('cal').value=+(m.alpha*1e6).toFixed(4);$('cdn').value=+(m.dndt(lam)*1e5).toFixed(4);$('cR').value=m.R(n).toFixed(4)}
+
 const FIELDS=['a','L','fl','lam','V0','Pw','lw','G','Tmin','Tmax','Tref'];
 const DEF={mat:'silica',a:1,L:0.5,fl:10,lam:1550,V0:0.9,Pw:100,lw:0.1,G:10,Tmin:20,Tmax:300,Tref:25};
 let saved=null;try{saved=JSON.parse(localStorage.getItem('fpi-sensor2')||'null')}catch(e){}
 const init={...DEF,...(INJ?INJ.values:(saved||{}))};if(!MAT[init.mat])init.mat='silica'; // [Sensor Lab integration] handed-over values win
 $('mat').value=init.mat;for(const k of FIELDS)$(k).value=init[k];
+{const c=(INJ&&INJ.custom)||(saved&&saved.custom)||{n:1.45,dndt:8.3e-6,alpha:0.55e-6,R:0.033};
+ $('cn').value=c.n;$('cal').value=+(c.alpha*1e6).toPrecision(6);$('cdn').value=+(c.dndt*1e5).toPrecision(6);$('cR').value=c.R}
+matFields();$('mat').addEventListener('change',matFields);$('lam').addEventListener('input',matFields);
 
 let S=null,dn=0;
 
@@ -241,6 +265,10 @@ function synth(){
  const v={};for(const k of FIELDS)v[k]=parseFloat($(k).value);v.mat=$('mat').value;
  const bad=[];
  for(const k of FIELDS)if(!isFinite(v[k]))bad.push('Every field needs a number.');
+ if(MAT[v.mat].custom){const n=CF.n(),R=CF.R(),d=CF.dndt(),al=CF.alpha();
+  if(![n,R,d,al].every(isFinite))bad.push('Every field needs a number.');
+  else{if(n<1)bad.push('Refractive index must be at least 1.');if(!(R>0&&R<1))bad.push('Face reflectivity R must be between 0 and 1.');
+   if(d===0)bad.push('dn/dT must not be zero: ΔT = Δn/(dn/dT).');}}
  if(!bad.length){
   if(v.a<=0||v.L<=0||v.fl<=0)bad.push('Radius, cavity length and focal length must be positive.');
   if(v.lam<200||v.lam>3000)bad.push('Wavelength should be between 200 and 3000 nm.');
@@ -267,7 +295,7 @@ function synth(){
  $('eL').textContent=`${fx(S.dmin)} (${tAt(S.dmin).toFixed(1)} °C)`;
  $('eM').textContent=`0 (${v.Tref} °C)`;
  $('eR').textContent=`${fx(S.dmax)} (${tAt(S.dmax).toFixed(1)} °C)`;
- try{const o={mat:v.mat};for(const k of FIELDS)o[k]=v[k];localStorage.setItem('fpi-sensor2',JSON.stringify(o))}catch(e){}
+ try{const o={mat:v.mat,custom:{n:CF.n(),dndt:CF.dndt(),alpha:CF.alpha(),R:CF.R()}};for(const k of FIELDS)o[k]=v[k];localStorage.setItem('fpi-sensor2',JSON.stringify(o))}catch(e){}
  quick();render();return true}
 
 function fx(x){if(x===0)return '0';const s=x.toExponential(3);return (x>0?'+':'')+s}
