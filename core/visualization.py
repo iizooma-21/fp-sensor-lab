@@ -19,8 +19,6 @@ SIM_HTML = Path(__file__).resolve().parent.parent / "assets" / "fpi_simulator" /
 SIM_MATERIAL = {
     "Fused Silica": "silica",
     "Borofloat 33": "borofloat",
-    "Composite n_eff=1.45": "bpf145",
-    "Composite n_eff=2.05": "bpf205",
     CUSTOM_MATERIAL_KEY: "custom",
 }
 

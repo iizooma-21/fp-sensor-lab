@@ -130,6 +130,82 @@ NEWPORT_PRODUCTS = _load_newport()
 NEWPORT_N_EFF = sorted({p["n_eff"] for p in NEWPORT_PRODUCTS})
 
 
+# =============================================================================
+#  Andover Type 2 (two-cavity) standard bandpass filters
+#  Catalogue columns: Andover 2019 Standard Bandpass catalogue (Andover_2.pdf).
+#  Spacer columns: "Andover_Type2_spacer_data.xlsx" (Dec 2026), stored as
+#  core/data/andover_spacers.csv.  Andover does NOT publish its spacer designs;
+#  they were reconstructed by thin-film (characteristic-matrix) simulation of a
+#  two-cavity ZnS / cryolite design: the spacer order m is the one whose
+#  simulated n* is closest to the catalogue n* (1.45 -> low-index cryolite
+#  spacer, 2.05 -> high-index ZnS spacer).  Physical spacer d = m*lambda0/(2 n_s).
+#  For the sensor model each filter is one equivalent cavity of that order
+#  (as for Newport): optical thickness m*lambda0/2, i.e. L0 = m*lambda0/(2 n_eff)
+#  at the app's cavity index n_eff, FSR ~ lambda0/m, finesse = lambda0/(m*FWHM).
+# =============================================================================
+# (no, line, cwl_nm, fwhm_nm, minT%, n_eff, thickness_mm, part_prefix)
+_AND_SPECS = [
+    (1,"Cd",326.1,3,15,1.45,6.9,"326FS03"),  (2,"N\u2082 Laser",337.1,3,20,1.45,6.9,"337FS03"),
+    (3,"Hg",365.0,5,20,1.45,5.4,"365FS05"),  (4,"Hg",404.7,5,35,1.45,5.9,"405FS05"),
+    (5,"Hg",435.8,5,45,1.45,5.9,"436FS05"),  (6,"HeCd Laser",441.6,1,35,1.45,6.4,"442FS01"),
+    (7,"HeCd Laser",441.6,3,40,1.45,6.4,"442FS03"),  (8,"Argon Laser",457.9,1,40,1.45,6.4,"458FS01"),
+    (9,"Argon Laser",457.9,3,45,1.45,6.4,"458FS03"), (10,"Argon Laser",488.0,1,45,2.05,6.4,"488FS01"),
+    (11,"Argon Laser",488.0,3,50,2.05,6.4,"488FS03"),(12,"Argon Laser",514.5,1,45,2.05,6.4,"514FS01"),
+    (13,"Argon Laser",514.5,3,50,2.05,6.4,"514FS03"),(14,"Nd:YAG",532.0,1,45,2.05,6.4,"532FS01"),
+    (15,"Nd:YAG",532.0,3,50,2.05,6.4,"532FS03"),     (16,"Hg",546.1,5,55,1.45,5.9,"546FS05"),
+    (17,"Hg",577.0,5,50,1.45,5.9,"577FS05"),          (18,"\u2014",600.0,10,55,2.05,5.9,"600FS10"),
+    (19,"\u2014",600.0,20,55,1.45,5.9,"600FS20"),     (20,"HeNe Laser",632.8,1,50,2.05,6.4,"633FS01"),
+    (21,"HeNe Laser",632.8,3,50,2.05,6.4,"633FS03"),  (22,"Kr Laser",647.1,1,50,2.05,6.4,"647FS01"),
+    (23,"Kr Laser",647.1,3,50,2.05,6.4,"647FS03"),    (24,"H\u03b1",656.3,1,45,2.05,6.4,"656FS01"),
+    (25,"H\u03b1",656.3,3,50,2.05,6.4,"656FS03"),     (26,"Ruby Laser",694.3,3,50,2.05,6.4,"694FS03"),
+    (27,"GaAs",905.0,1,45,2.05,6.4,"905FS01"),        (28,"GaAs",905.0,3,45,2.05,6.4,"905FS03"),
+    (29,"Nd Laser",1064.0,1,40,2.05,6.9,"064FS01"),   (30,"Nd:YAG",1064.0,3,45,2.05,6.9,"064FS03"),
+    (31,"\u2014",1200.0,10,35,2.05,6.9,"200FS10"),    (32,"\u2014",1250.0,10,35,2.05,7.9,"250FS10"),
+    (33,"\u2014",1300.0,10,35,2.05,7.9,"300FS10"),    (34,"\u2014",1350.0,10,35,2.05,7.9,"350FS10"),
+    (35,"\u2014",1400.0,10,30,2.05,7.9,"400FS10"),    (36,"\u2014",1450.0,10,30,2.05,7.9,"450FS10"),
+    (37,"\u2014",1500.0,10,30,2.05,7.9,"500FS10"),    (38,"\u2014",1550.0,10,30,2.05,7.9,"550FS10"),
+    (39,"Methane",1665.0,10,30,2.05,7.9,"665FS10"),
+]
+
+ANDOVER_SPACER_CSV = _DATA / "andover_spacers.csv"
+
+
+def _load_andover_spacers() -> dict:
+    out = {}
+    with open(ANDOVER_SPACER_CSV, newline="", encoding="utf-8") as f:
+        for r in _csv.DictReader(f):
+            out[r["part_base"]] = r
+    return out
+
+
+ANDOVER_SPACERS = _load_andover_spacers()
+ANDOVER_PRODUCTS = []
+for _diam_str, _radius_um in [("12.5", 6250.0), ("25", 12500.0), ("50", 25000.0)]:
+    for _no, _line, _cwl, _fwhm, _minT, _n, _thick, _pfx in _AND_SPECS:
+        _sp = ANDOVER_SPACERS[_pfx]
+        _m = int(_sp["order_m"])
+        _F = _cwl / (_m * _fwhm)
+        ANDOVER_PRODUCTS.append(dict(
+            company="Andover", model=f"{_pfx}-{_diam_str}", spectral_line=_line,
+            cwl_nm=_cwl, fwhm_nm=_fwhm, min_T_pct=_minT,
+            material=composite_key(_n), n_eff=_n, n_eff_source="Andover 2019 catalogue",
+            kind="bpf", spacer=True, spacer_order=_m, cavities=int(_sp["cavities"]),
+            spacer_material=_sp["spacer_material"], spacer_index=float(_sp["spacer_index"]),
+            spacer_d_nm=float(_sp["spacer_d_nm"]), spacer_plausible_m=_sp["plausible_m"],
+            spacer_confidence=_sp["confidence"], spacer_notes=_sp["notes"],
+            finesse=_F, R=finesse_to_R(_F),
+            R_range=(finesse_to_R(_F), finesse_to_R(_F)),
+            # equivalent cavity: optical thickness m*lambda0/2 at the cavity index n_eff
+            cavity_length_um=_m * _cwl / (2.0 * _n) / 1000.0,
+            filter_thickness_mm=_thick, thickness_note="Andover catalogue",
+            diameter_mm=float(_diam_str), radius_um=_radius_um,
+            blocking="UV\u2013FIR", price_usd=None,
+            url="https://www.andovercorp.com/products/bandpass-filters/",
+        ))
+
+SPACER_PRODUCTS = NEWPORT_PRODUCTS + ANDOVER_PRODUCTS
+
+
 def _median(v):
     v = sorted(v)
     k = len(v) // 2
@@ -199,18 +275,26 @@ TEMP_MATERIALS = {
     },
 }
 
-# Andover composites (n_eff from the Andover 2019 catalogue; R assumed)
+# Andover composites (n_eff from the Andover 2019 catalogue; spacer data inferred)
 for _n, _E, _nu, _rho in [(1.45, 70.0, 0.20, 2200.0), (2.05, 70.0, 0.25, 2500.0)]:
+    _grp = [p for p in ANDOVER_PRODUCTS if p["n_eff"] == _n]
+    _lo, _hi = min(p["cwl_nm"] for p in _grp), max(p["cwl_nm"] for p in _grp)
+    _ms = sorted({p["spacer_order"] for p in _grp})
     TEMP_MATERIALS[composite_key(_n)] = {
         "label": f"Composite material with n_eff={_n:.2f}",
-        "n_1550": _n, "dn_dT": _n * BPF_SHIFT_NM_PER_C / 1550.0, "alpha": 0.0, "R_1550": 0.90,
-        "E": _E, "nu": _nu, "rho": _rho, "dndT_range": None, "spacer": False,
+        "n_1550": _n, "dn_dT": _n * BPF_SHIFT_NM_PER_C / 1550.0, "alpha": 0.0,
+        "R_1550": _median([p["R"] for p in _grp]),
+        "E": _E, "nu": _nu, "rho": _rho, "dndT_range": None, "spacer": True,
+        "band_nm": (_lo, _hi),
         "hyst_pct_fs": HYST_BOUND_PCT_FS, "hyst_src": HYST_SRC_BPF,
-        "note": f"Thin-film bandpass filter, n_eff = {_n:.2f}. Temperature shift 0.015 nm/°C (middle of the "
-                "0.01–0.02 nm/°C catalogue range) applied as an effective dn/dT = n_eff·k/λ that "
-                "already includes expansion (α = 0). R = 0.90 assumed for the dielectric mirror stacks; "
-                "cavity length = filter thickness.",
-        "basis": "Catalogue temperature shift + assumed R",
+        "note": f"Two-cavity thin-film bandpass filter, n_eff = {_n:.2f} ({len(_grp) // 3} filter types, "
+                f"CWL {_lo:g}\u2013{_hi:g} nm). Temperature shift k = 0.015 nm/\u00b0C as an effective "
+                "dn/dT = n_eff\u00b7k/\u03bb with \u03b1 = 0. Spacer "
+                + ("cryolite (low-index)" if _n < 1.8 else "ZnS (high-index)")
+                + f" of order m = {_ms[0]}\u2013{_ms[-1]}, inferred by thin-film simulation (not published); "
+                "cavity = equivalent spacer L = m\u00b7CWL/(2 n_eff), R from finesse = CWL/(m\u00b7FWHM) "
+                f"({min(p['R'] for p in _grp):.3f}\u2013{max(p['R'] for p in _grp):.3f}).",
+        "basis": "Andover catalogue n*, CWL, FWHM; spacer inferred; R derived",
     }
 
 # Newport composites: one material per effective-index group of the sheet
@@ -241,7 +325,7 @@ TEMP_MATERIALS = dict(
 
 
 def is_spacer_composite(material: str) -> bool:
-    """True for the Newport composites, whose cavity is the thin-film spacer."""
+    """True for the thin-film composites, whose cavity is the filter's spacer."""
     return bool(TEMP_MATERIALS.get(material, {}).get("spacer"))
 
 
@@ -250,10 +334,10 @@ def bpf_transmits(prod: dict, lam_nm: float) -> bool:
     return abs(prod["cwl_nm"] - lam_nm) <= prod["fwhm_nm"] / 2.0 + prod.get("cwl_tol_nm", 0.0)
 
 
-def newport_product_for(material: str, lam_nm: float, l0_um: float | None = None) -> dict | None:
-    """Catalogue filter that represents a Newport composite: the one whose spacer
+def spacer_product_for(material: str, lam_nm: float, l0_um: float | None = None) -> dict | None:
+    """Catalogue filter that represents a thin-film composite: the one whose spacer
     length matches l0_um (if given), otherwise the one closest to the laser line."""
-    grp = [p for p in NEWPORT_PRODUCTS if p["material"] == material]
+    grp = [p for p in SPACER_PRODUCTS if p["material"] == material]
     if not grp:
         return None
     if l0_um:
@@ -262,11 +346,14 @@ def newport_product_for(material: str, lam_nm: float, l0_um: float | None = None
     return min(grp, key=lambda p: (abs(p["cwl_nm"] - lam_nm), p["fwhm_nm"]))
 
 
+newport_product_for = spacer_product_for     # former name
+
+
 def material_optics(material: str, lam_nm: float, l0_um: float | None = None) -> dict:
     """Optical values of a built-in cavity material at the laser wavelength.
 
     Returns n, dn_dT [1/K], alpha [1/K], R and the mechanical E, nu, rho.
-    For a Newport composite, R is that of the catalogue filter whose spacer
+    For a thin-film composite, R is that of the catalogue filter whose spacer
     length is l0_um (or the filter nearest the laser line).
     """
     m = TEMP_MATERIALS[material]
@@ -281,7 +368,7 @@ def material_optics(material: str, lam_nm: float, l0_um: float | None = None) ->
         n = m["n_1550"]
         dndT, alpha, R = n * BPF_SHIFT_NM_PER_C / lam_nm, 0.0, m["R_1550"]
         if m.get("spacer"):
-            prod = newport_product_for(material, lam_nm, l0_um)
+            prod = spacer_product_for(material, lam_nm, l0_um)
             if prod:
                 R = prod["R"]
     return dict(n=n, dn_dT=dndT, alpha=alpha, R=R, E=m["E"], nu=m["nu"], rho=m["rho"])
@@ -365,45 +452,6 @@ ALLUXA_PRODUCTS = [
      "blocking_range":"200–1535; 1565–1800 nm", "price_usd":484,
      "url":"https://alluxa.com/optical-filter-catalog/bandpass/single-band/1550-10-od4-bandpass-filter/"},
 ]
-
-# ---- Andover ----
-# (no, line, cwl_nm, fwhm_nm, minT%, n_eff, thickness_mm, part_prefix)
-_AND_SPECS = [
-    (1,"Cd",326.1,3,15,1.45,6.9,"326FS03"),  (2,"N\u2082 Laser",337.1,3,20,1.45,6.9,"337FS03"),
-    (3,"Hg",365.0,5,20,1.45,5.4,"365FS05"),  (4,"Hg",404.7,5,35,1.45,5.9,"405FS05"),
-    (5,"Hg",435.8,5,45,1.45,5.9,"436FS05"),  (6,"HeCd Laser",441.6,1,35,1.45,6.4,"442FS01"),
-    (7,"HeCd Laser",441.6,3,40,1.45,6.4,"442FS03"),  (8,"Argon Laser",457.9,1,40,1.45,6.4,"458FS01"),
-    (9,"Argon Laser",457.9,3,45,1.45,6.4,"458FS03"), (10,"Argon Laser",488.0,1,45,2.05,6.4,"488FS01"),
-    (11,"Argon Laser",488.0,3,50,2.05,6.4,"488FS03"),(12,"Argon Laser",514.5,1,45,2.05,6.4,"514FS01"),
-    (13,"Argon Laser",514.5,3,50,2.05,6.4,"514FS03"),(14,"Nd:YAG",532.0,1,45,2.05,6.4,"532FS01"),
-    (15,"Nd:YAG",532.0,3,50,2.05,6.4,"532FS03"),     (16,"Hg",546.1,5,55,1.45,5.9,"546FS05"),
-    (17,"Hg",577.0,5,50,1.45,5.9,"577FS05"),          (18,"\u2014",600.0,10,55,2.05,5.9,"600FS10"),
-    (19,"\u2014",600.0,20,55,1.45,5.9,"600FS20"),     (20,"HeNe Laser",632.8,1,50,2.05,6.4,"633FS01"),
-    (21,"HeNe Laser",632.8,3,50,2.05,6.4,"633FS03"),  (22,"Kr Laser",647.1,1,50,2.05,6.4,"647FS01"),
-    (23,"Kr Laser",647.1,3,50,2.05,6.4,"647FS03"),    (24,"H\u03b1",656.3,1,45,2.05,6.4,"656FS01"),
-    (25,"H\u03b1",656.3,3,50,2.05,6.4,"656FS03"),     (26,"Ruby Laser",694.3,3,50,2.05,6.4,"694FS03"),
-    (27,"GaAs",905.0,1,45,2.05,6.4,"905FS01"),        (28,"GaAs",905.0,3,45,2.05,6.4,"905FS03"),
-    (29,"Nd Laser",1064.0,1,40,2.05,6.9,"064FS01"),   (30,"Nd:YAG",1064.0,3,45,2.05,6.9,"064FS03"),
-    (31,"\u2014",1200.0,10,35,2.05,6.9,"200FS10"),    (32,"\u2014",1250.0,10,35,2.05,7.9,"250FS10"),
-    (33,"\u2014",1300.0,10,35,2.05,7.9,"300FS10"),    (34,"\u2014",1350.0,10,35,2.05,7.9,"350FS10"),
-    (35,"\u2014",1400.0,10,30,2.05,7.9,"400FS10"),    (36,"\u2014",1450.0,10,30,2.05,7.9,"450FS10"),
-    (37,"\u2014",1500.0,10,30,2.05,7.9,"500FS10"),    (38,"\u2014",1550.0,10,30,2.05,7.9,"550FS10"),
-    (39,"Methane",1665.0,10,30,2.05,7.9,"665FS10"),
-]
-
-ANDOVER_PRODUCTS = []
-for _diam_str, _radius_um in [("12.5", 6250.0), ("25", 12500.0), ("50", 25000.0)]:
-    for _no, _line, _cwl, _fwhm, _minT, _n, _thick, _pfx in _AND_SPECS:
-        _mat = f"Composite n_eff={_n:.2f}"
-        ANDOVER_PRODUCTS.append(dict(
-            company="Andover", model=f"{_pfx}-{_diam_str}", spectral_line=_line,
-            cwl_nm=_cwl, fwhm_nm=_fwhm, min_T_pct=_minT,
-            material=_mat, n_eff=_n,
-            filter_thickness_mm=_thick, cavity_length_um=_thick * 1000.0,
-            diameter_mm=float(_diam_str), radius_um=_radius_um,
-            blocking="UV\u2013FIR", price_usd=None,
-            url="https://www.andovercorp.com/products/bandpass-filters/",
-        ))
 
 # ---- Edmund Optics: uncoated fused-silica windows (bare solid etalons) ----
 # The fused-silica sensor is modelled as a bare plate whose two uncoated faces
@@ -789,7 +837,7 @@ def material_radii_mm(material: str) -> list[float]:
 
 def material_products(material: str, radius_mm: float | None = None,
                       lam_nm: float | None = None) -> list[dict]:
-    """Catalogue products of a material (and radius).  For the Newport composites, whose
+    """Catalogue products of a material (and radius).  For the thin-film composites, whose
     cavity is the filter's own spacer, only the filters that transmit the laser are kept
     (all of the group if none does)."""
     prods = [p for p in ALL_BPF_PRODUCTS
@@ -811,8 +859,10 @@ def material_cavities_mm(material: str, radius_mm: float | None = None,
 def cavity_label(material: str, cavity_mm: float, lam_nm: float | None = None) -> str:
     """Slider label: mm for plates, nm plus the filter model for thin-film spacers."""
     if is_spacer_composite(material):
-        prod = newport_product_for(material, lam_nm or 600.0, cavity_mm * 1000.0)
-        return f"{cavity_mm * 1e6:.1f} nm" + (f" ({prod['model']})" if prod else "")
+        prod = spacer_product_for(material, lam_nm or 600.0, cavity_mm * 1000.0)
+        name = (prod["model"].rsplit("-", 1)[0] if prod and prod["company"] == "Andover"
+                else prod["model"] if prod else "")
+        return f"{cavity_mm * 1e6:.1f} nm" + (f" ({name})" if name else "")
     return f"{cavity_mm:g} mm"
 
 
@@ -820,7 +870,7 @@ def structural_thickness_mm(material: str, cavity_mm: float, lam_nm: float | Non
     """Thickness used for the diaphragm resonance: the plate itself, or for a thin-film
     filter the whole laminated part (0.25 / 0.30 in.)."""
     if is_spacer_composite(material):
-        prod = newport_product_for(material, lam_nm or 600.0, cavity_mm * 1000.0)
+        prod = spacer_product_for(material, lam_nm or 600.0, cavity_mm * 1000.0)
         if prod:
             return prod["filter_thickness_mm"]
     return float(cavity_mm)

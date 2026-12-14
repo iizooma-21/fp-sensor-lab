@@ -41,7 +41,7 @@ with tabs[0]:
     st.latex(r"\gamma = \exp\!\left[-\frac{\left(\pi\cdot 2nL\cdot\Delta\lambda_{\mathrm{laser}}/\lambda^2\right)^2}{4\ln 2}\right]")
     st.markdown(
         "For the uncoated glasses \\(R\\) is the Fresnel reflectance \\(((n-1)/(n+1))^2\\approx 0.035\\), so the "
-        "fringes are weak and broad; the composites' dielectric mirrors (\\(R = 0.90\\)) give sharp rings."
+        "fringes are weak and broad; the composites' dielectric mirrors (equivalent \\(R \\approx 0.6\\)–0.99) give sharp rings."
     )
 
     st.subheader("Temperature Sensing with an FPI Cavity")
@@ -104,7 +104,7 @@ with tabs[0]:
         "\\(\\alpha\\) the linear thermal-expansion coefficient and \\(R\\) the face reflectivity. "
         "Fused silica and Borofloat 33 use a Sellmeier index, so n depends on the laser wavelength; the composites "
         "use an effective dn/dT that reproduces the catalogue 0.015 nm/\u00b0C shift at any wavelength. "
-        "For the Newport composites R is the equivalent single-cavity reflectivity of the filter nearest the "
+        "For the thin-film composites R is the equivalent single-cavity reflectivity of the filter nearest the "
         "wavelength (shown here at 1550 nm, i.e. the longest-wavelength filter of the group)."
     )
     from core.databases import TEMP_MATERIALS, material_optics
@@ -127,14 +127,17 @@ with tabs[0]:
     st.subheader("Composite Cavities (Thin-Film Bandpass Filters)")
     st.markdown(
         "A thin-film bandpass filter is itself a Fabry\u2013P\u00e9rot cavity: a spacer layer between two "
-        "dielectric mirror stacks. For the Newport filters the cavity is that spacer, of optical thickness "
-        "\\(m\\lambda_0/2\\) with order \\(m = 1\\), so its physical length is"
+        "dielectric mirror stacks. The cavity is that spacer, of optical thickness \\(m\\lambda_0/2\\): order "
+        "\\(m = 1\\) for the Newport filters (as in the Newport sheet) and, for the Andover two-cavity filters, "
+        "the order whose simulated n* matches the catalogue (m = 1–6, from the Andover spacer sheet). Written "
+        "at the app's cavity index n_eff, the equivalent length is"
     )
     st.latex(r"L_0 = \frac{m\,\lambda_0}{2\,n_{\mathrm{eff}}},\qquad \mathrm{FSR}\approx\frac{\lambda_0}{m},\qquad "
-             r"\mathcal{F} = \frac{\mathrm{FSR}}{\mathrm{FWHM}},\qquad "
+             r"\mathcal{F} = \frac{\lambda_0}{m\,\mathrm{FWHM}},\qquad "
              r"\sqrt{R} = \frac{\sqrt{\pi^2 + 4\mathcal{F}^2}-\pi}{2\mathcal{F}}")
     st.markdown(
-        "Newport does not publish the mirror reflectivity; the equation above gives the *equivalent* R that "
+        "Neither Newport nor Andover publishes the mirror reflectivity or the spacer design; the equations above "
+        "give the *equivalent* R that "
         "reproduces each filter's FWHM. The temperature response uses Newport's centre-wavelength shift "
         "\\(k = d\\lambda_0/dT\\) = 0.01\u20130.02 nm/\u00b0C (0.015 nm/\u00b0C used): "
         "\\(dn/dT_{\\mathrm{eff}} = n_{\\mathrm{eff}}k/\\lambda\\), \\(\\alpha = 0\\), so \\(S = k\\). "
@@ -319,7 +322,7 @@ with tabs[3]:
         "\\(\\rho = f\\tan\\theta\\) through an ideal thin lens of focal length f; no lens aberrations.\n"
         "- **Diaphragm resonance**: clamped circular plate (Kirchhoff small-deflection theory), "
         "\\(f_1 = (10.21/2\\pi r^2)\\sqrt{D/\\rho h}\\); the plate thickness h is the cavity length for glass "
-        "plates and the whole laminated part (0.25 / 0.30 in.) for the Newport filters. It is a structural "
+        "plates and the whole laminated part (Newport 0.25 / 0.30 in., Andover 5.4\u20137.9 mm) for the filters. It is a structural "
         "check only and does not affect the optical response."
     )
 
@@ -345,8 +348,14 @@ with tabs[3]:
         "The R used is that of the selected filter. Part thickness is 0.30 in. for the 310\u2013400 nm "
         "10BPF10 models and 0.25 in. otherwise where the product page was not checked. "
         "The CWL/FWHM tolerances are unit-to-unit offsets removed by calibration.\n"
-        "- **Andover composites** (n_eff = 1.45, 2.05): R = 0.90 assumed for the dielectric mirror stacks and "
-        "the cavity length taken as the filter thickness; the layer design is proprietary.\n"
+        "- **Andover composites** (n_eff = 1.45, 2.05): Andover does not publish the spacer design. It comes "
+        "from the Andover spacer sheet, which **infers** it by thin-film simulation of a two-cavity ZnS / cryolite "
+        "design: n* = 1.45 → low-index cryolite spacer (n_s = 1.35, order m = 3–6), n* = 2.05 → "
+        "high-index ZnS spacer (m = 1–4), choosing the order whose simulated n* is closest to the catalogue "
+        "value (confidence High for 10, Medium for 13, Low for 16 of the 39 filters). Each filter is then one "
+        "equivalent cavity of that order: L₀ = m·CWL/(2n_eff), finesse = CWL/(m·FWHM), R from "
+        "\\(\\mathcal{F} = \\pi\\sqrt{R}/(1-R)\\). The diaphragm resonance uses the catalogue part thickness "
+        "(5.4–7.9 mm).\n"
         "- **Composite labels** show only the effective index (\u201cComposite material with n_eff = \u2026\u201d), "
         "not the vendor.\n"
         "- **Custom material**: the typed n, dn/dT, \\(\\alpha\\) and R are used at every wavelength and "
@@ -405,7 +414,7 @@ with tabs[3]:
         "largest fractional bandwidth \\(\\Delta T_{\\max}/T_{\\mathrm{ref}}\\) with \\(T_{\\mathrm{ref}}\\) in kelvin. "
         "The FSR does not depend on the cavity radius; the radius matters only because it decides which "
         "catalogue cavities exist.\n"
-        "- For a Newport composite the laser must lie inside the selected filter's passband."
+        "- For a thin-film composite the laser must lie inside the selected filter's passband."
     )
 
     st.markdown("#### 7. Product databases and Market Validation")
@@ -455,7 +464,8 @@ with tabs[4]:
         "9. JCGM 100:2008 (GUM), "
         "*Evaluation of measurement data \u2014 Guide to the expression of uncertainty in measurement*.\n"
         "10. Alluxa product pages: https://alluxa.com/optical-filter-catalog/bandpass/single-band/\n"
-        "11. Andover Corporation, 2019 Standard Bandpass Filter Catalogue.\n"
+        "11. Andover Corporation, 2019 Standard Bandpass Filter Catalogue; spacer data inferred in "
+        "“Andover_Type2_spacer_data.xlsx” (Dec 2026).\n"
         "12. Newport Bandpass Filters: https://www.newport.com/f/bandpass-filters\n"
         "13. Thorlabs, Edmund Optics, OptoSigma, Knight Optical — product pages as cited in the "
         "Market Validation database.\n"

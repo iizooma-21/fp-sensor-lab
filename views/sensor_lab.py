@@ -24,7 +24,7 @@ from core.databases import (
     TEMP_MATERIALS, BPF_REVERSIBLE_MAX_C,
     bpf_transmits, cavity_label, is_composite, is_spacer_composite,
     material_hysteresis_pct, material_label, material_optics, material_products,
-    material_radii_mm, material_cavities_mm, newport_product_for,
+    material_radii_mm, material_cavities_mm, spacer_product_for,
     ranked_fpi_products, ranked_laser_products, ranked_lens_products,
     structural_thickness_mm,
 )
@@ -219,7 +219,7 @@ with col_bpf:
         cavities = material_cavities_mm(material, radius_mm, _lam_now)
         _spacer = is_spacer_composite(material)
         if _spacer:   # thin-film filter: default to the filter closest to the laser line
-            _near = newport_product_for(material, _lam_now)
+            _near = spacer_product_for(material, _lam_now)
             def_c = min(cavities, key=lambda c: abs(c * 1000.0 - _near["cavity_length_um"])) if _near else cavities[0]
         else:   # nearest 2 mm (the trained-model design), else the shortest
             def_c = min(cavities, key=lambda c: abs(c - 2.0))
@@ -232,8 +232,8 @@ with col_bpf:
             options=cavities, default=def_c,
             fmt_fn=lambda v: cavity_label(material, v, _lam_now),
             key=_ckey,
-            help=("Thin-film spacer of a catalogue filter that transmits the laser: L = CWL/(2 n_eff) "
-                  "(spacer order m = 1)." if _spacer else
+            help=("Thin-film spacer of a catalogue filter that transmits the laser: L = m\u00b7CWL/(2 n_eff) "
+                  "(Newport: order m = 1; Andover: the order inferred from n*)." if _spacer else
                   "Optical cavity length — discrete values from product catalogue for this material and radius."),
         )
 
@@ -357,11 +357,11 @@ if _clicked:
     if _m["dn_dT"] == 0:
         _errs.append("dn/dT must not be zero: the temperature is read from the index change \u0394T = \u0394n/(dn/dT).")
     if not _errs and not custom_mode and is_spacer_composite(material):
-        _sel = newport_product_for(material, float(lam_nm), float(cavity_mm) * 1000.0)
+        _sel = spacer_product_for(material, float(lam_nm), float(cavity_mm) * 1000.0)
         if _sel and not bpf_transmits(_sel, float(lam_nm)):
             _tx = sorted({q["model"] for q in material_products(material) if bpf_transmits(q, float(lam_nm))})
             _errs.append(
-                f"The {_sel['model']} filter (CWL {_sel['cwl_nm']:g} \u00b1 {_sel['cwl_tol_nm']:g} nm, "
+                f"The {_sel['model']} filter (CWL {_sel['cwl_nm']:g} \u00b1 {_sel.get('cwl_tol_nm', 0):g} nm, "
                 f"FWHM {_sel['fwhm_nm']:g} nm) does not transmit the {lam_nm:g} nm laser, so the sensor gets no "
                 "signal. "
                 + (f"Filters of this composite that do: {', '.join(_tx)}." if _tx else
@@ -1138,10 +1138,16 @@ with tab_mkt:
                                 st.markdown(f"**Effective index n_eff:** {prod['n_eff']:.2f}"
                                             + (f" ({prod['n_eff_source']})" if prod.get("n_eff_source") else ""))
                             if prod.get("spacer"):
-                                st.markdown(f"**Equivalent reflectivity R:** {prod['R']:.3f} "
-                                            f"({prod['R_range'][0]:.3f}–{prod['R_range'][1]:.3f} over the FWHM "
-                                            f"tolerance), finesse {prod['finesse']:.1f}, from F = CWL/FWHM with "
-                                            "spacer order m = 1")
+                                _mo = prod.get("spacer_order", 1)
+                                _rr = (f" ({prod['R_range'][0]:.3f}\u2013{prod['R_range'][1]:.3f} over the FWHM "
+                                       "tolerance)" if prod["R_range"][0] != prod["R_range"][1] else "")
+                                st.markdown(f"**Equivalent reflectivity R:** {prod['R']:.3f}{_rr}, finesse "
+                                            f"{prod['finesse']:.1f}, from F = CWL/(m\u00b7FWHM) with spacer order m = {_mo}")
+                            if prod.get("spacer_d_nm"):
+                                st.markdown(f"**Spacer (inferred, not published):** {prod['spacer_material']}, "
+                                            f"n_s = {prod['spacer_index']:g}, order m = {prod['spacer_order']} "
+                                            f"(plausible {prod['spacer_plausible_m']}), d = {prod['spacer_d_nm']:.0f} nm per "
+                                            f"cavity, {prod['cavities']} cavities; confidence {prod['spacer_confidence']}")
                         _pt = prod.get("peak_T") or (f"≥ {prod['min_T_pct']} %" if prod.get("min_T_pct") else _DASH)
                         st.markdown(f"**Peak transmission:** {_pt}")
                     with col_b:
@@ -1150,7 +1156,8 @@ with tab_mkt:
                                     + (f", clear aperture {prod['clear_aperture_mm']:g} mm" if prod.get("clear_aperture_mm") else "")
                                     + ")")
                         if prod.get("spacer"):
-                            st.markdown(f"**Cavity (spacer) length:** {_Lp_s} = CWL/(2 n_eff)")
+                            st.markdown(f"**Cavity (equivalent spacer) length:** {_Lp_s} = m\u00b7CWL/(2 n_eff), "
+                                        f"m = {prod.get('spacer_order', 1)}")
                             st.markdown(f"**Part thickness:** {prod['filter_thickness_mm']:.2f} mm "
                                         f"({prod['thickness_note']})")
                         else:

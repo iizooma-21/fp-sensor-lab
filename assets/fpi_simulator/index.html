@@ -197,14 +197,15 @@ const L_MAL='<a href="https://www.doi.org/10.1364/JOSA.55.001205" target="_blank
  L_SCH='<a href="https://www.edmundoptics.com/ViewDocument/schott-borofloat-technical-data-sheet-english.pdf" target="_blank" rel="noopener">SCHOTT datasheet</a>',
  L_NPS='<a href="https://www.newport.com/p/bandpass-filters/standard-bandpass-filters/" target="_blank" rel="noopener">Newport standard BPF</a>',
  L_NPL='<a href="https://www.newport.com/f/laser-line-bandpass-filters" target="_blank" rel="noopener">Newport laser-line BPF</a>',
+ L_AND='<a href="https://www.andovercorp.com/products/bandpass-filters/" target="_blank" rel="noopener">Andover standard BPF</a>',
  L_TAK='Takahashi, Appl. Opt. 34, 667 (1995)',L_MAC='Macleod, Thin-Film Optical Filters',L_FR='Fresnel equation';
 // spec rows: [quantity, value (fn of synthesized S), justification, source, kind]  kind: m=measured/published, e=estimate/assumption, d=derived
 const BPF_SPEC=ne=>[
- ['Effective index n_eff',()=>ne.toFixed(2),'Project specification. Newport defines n_e in its angle-shift formula λ_θ = λ₀[1 − (n₀/n_e)² sin²θ]^½; '+(ne<1.8?'1.45 ↔ low-index spacer':'2.05 ↔ high-index spacer'),L_NPL,'m'],
+ ['Effective index n_eff',()=>ne.toFixed(2),'Andover 2019 standard bandpass catalogue (n* in the angle-shift formula λ_θ = λ₀[1 − (sinθ/n*)²]^½); '+(ne<1.8?'1.45 ↔ low-index (cryolite) spacer':'2.05 ↔ high-index (ZnS) spacer'),L_AND,'m'],
  ['Temperature shift k = dλ/dT',()=>'0.015 nm/°C','Middle of Newport\'s 0.01–0.02 nm/°C specification (linear in T)',L_NPS,'m'],
  ['Effective dn/dT',v=>v.dndt.toExponential(3)+' /°C','Set so the lab reproduces k exactly: dn/dT = n_eff·k/λ',`Derived`,'d'],
  ['Thermal expansion α_eff',()=>'0 (included in dn/dT)','Newport\'s k is a measured total, so it already contains expansion. From mλ = 2n_eff·d: (1/λ)dλ/dT = (1/n)dn/dT + α_eff = k/λ — one equation, two unknowns; every split gives S = k. Film thickening depends on the unpublished substrate (α_eff = (1+ν)/(1−ν)·α_f − 2ν/(1−ν)·α_s), so α_eff = 0 is chosen',L_TAK,'d'],
- ['Face reflectivity R',()=>'0.90','Assumed for the dielectric mirror stacks. Not a single-surface Fresnel value (one H/L boundary gives only 2.9%); a quarter-wave stack (HL)ᴺH with n_H = 2.05, n_L = 1.45 gives R = 0.84–0.94 for N = 4–5 pairs',L_MAC,'e']];
+ ['Face reflectivity R',()=>'0.90','Standalone default only: the Sensor Lab hands over the selected Andover filter\'s equivalent R (finesse = CWL/(m·FWHM)). Assumed for the dielectric mirror stacks. Not a single-surface Fresnel value (one H/L boundary gives only 2.9%); a quarter-wave stack (HL)ᴺH with n_H = 2.05, n_L = 1.45 gives R = 0.84–0.94 for N = 4–5 pairs',L_MAC,'e']];
 const MAT={
  borofloat:{name:'Borofloat 33',n:lam=>nSilica(lam/1000)+BF_OFFSET,dndt:()=>3.0e-6,alpha:3.25e-6,R:n=>fresnel(n),
   sRange:lam=>[1e-6,5e-6].map(d=>lam*1e3*(d/(nSilica(lam/1000)+BF_OFFSET)+3.25e-6)),sNote:'dn/dT estimate 1–5×10⁻⁶ /°C',
@@ -232,11 +233,11 @@ const INJ=window.FPI_INIT||null;
 // over as inj_mat:{name,n,k,R,src}: k = temperature shift [nm/°C], applied as dn/dT = n·k/λ, α = 0.
 if(INJ&&INJ.inj_mat){const q=INJ.inj_mat;
  MAT.inj={name:q.name,n:()=>q.n,dndt:lam=>q.n*q.k/lam,alpha:0,R:()=>q.R,sRange:()=>[10,20],sNote:'catalogue 0.01–0.02 nm/°C',
-  spec:[['Effective index n_eff',()=>q.n.toFixed(2),'Catalogue effective index of the thin-film filter',L_NPS,'m'],
+  spec:[['Effective index n_eff',()=>q.n.toFixed(2),'Catalogue effective index of the thin-film filter',q.n===1.45||q.n===2.05?L_AND:L_NPS,'m'],
    ['Temperature shift k = dλ/dT',()=>q.k.toFixed(3)+' nm/°C','Middle of the catalogue 0.01–0.02 nm/°C specification (linear in T)',L_NPS,'m'],
    ['Effective dn/dT',v=>v.dndt.toExponential(3)+' /°C','Set so the lab reproduces k exactly: dn/dT = n_eff·k/λ','Derived','d'],
    ['Thermal expansion α_eff',()=>'0 (included in dn/dT)','The catalogue k is a measured total, so it already contains expansion',L_TAK,'d'],
-   ['Face reflectivity R',()=>q.R.toFixed(4),'Equivalent single-cavity reflectivity of the selected filter: F = CWL/FWHM (spacer order m = 1), R from F = π√R/(1−R)','Derived','d']],
+   ['Face reflectivity R',()=>q.R.toFixed(4),'Equivalent single-cavity reflectivity of the selected filter: F = CWL/(m·FWHM), R from F = π√R/(1−R)','Derived','d']],
   src:q.src};
  const o=document.createElement('option');o.value='inj';o.textContent=q.name;$('mat').insertBefore(o,$('mat').querySelector('option[value=custom]'));}
 // Custom material: n, dn/dT, α and R come from the four material fields (same fields as the
