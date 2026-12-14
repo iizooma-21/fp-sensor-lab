@@ -19,10 +19,15 @@ S  = λ · (dn/dT / n + α) · 1000        [pm/°C, λ in nm]
 
 | Material | n | dn/dT (1/°C) | α (1/°C) | R | S at 1550 nm |
 |---|---|---|---|---|---|
-| Fused silica | Malitson Sellmeier, 1.44402 at 1550 nm | 8.3×10⁻⁶ | 0.55×10⁻⁶ | Fresnel ((n−1)/(n+1))², 0.0330 | 9.76 pm/°C |
+| Fused silica | Malitson Sellmeier, 1.44402 at 1550 nm | measured dn/dT(λ): 9.70×10⁻⁶ at 400 nm … 8.3×10⁻⁶ at 1550 nm (Leviton & Frey 2006; Rego 2023) | 0.55×10⁻⁶ | Fresnel ((n−1)/(n+1))², 0.0330 | 9.76 pm/°C |
 | Borofloat 33 | silica Sellmeier + 0.01293, 1.45695 at 1550 nm | 3.0×10⁻⁶ (estimate) | 3.25×10⁻⁶ | Fresnel, 0.0346 | 8.23 pm/°C |
-| Composite material with n_eff=1.45 / 2.05 (Andover) | 1.45 / 2.05 | n_eff·k/λ | 0 (included in dn/dT) | equivalent R of the selected filter (0.73–0.99) | 15.0 pm/°C |
-| Composite material with n_eff=1.47 / 1.50 / 1.55 / 1.79 / 2.00 (Newport) | n* from the Newport catalogue | n_eff·k/λ | 0 (included in dn/dT) | equivalent R of the selected filter (0.58–0.97) | 15.0 pm/°C |
+| Composite material with n_eff=1.45 / 2.05 (Andover) | 1.45 / 2.05 | n_eff·(k/λ − α) | spacer α⊥ from the layer stack: 8.2–8.6×10⁻⁵ (cryolite) / 6.3×10⁻⁶ (ZnS) | equivalent R of the selected filter (0.73–0.99) | 15.0 pm/°C |
+| Composite material with n_eff=1.47 / 1.50 / 1.55 / 1.79 / 2.00 (Newport) | n* from the Newport catalogue | n_eff·(k/λ − α) | spacer α⊥ from the layer stack: 8.2–8.6×10⁻⁵ (1.47–1.55, cryolite) / 6.3×10⁻⁶ (1.79, 2.00, ZnS) | equivalent R of the selected filter (0.58–0.97) | 15.0 pm/°C |
+
+**Thin-film composite α and dn/dT.** α is the out-of-plane expansion of the spacer film clamped by its
+substrate, α⊥ = αf + 2νf/(1−νf)·(αf − αs) (Takahashi 1995; Kim & Hwangbo 2004), with bulk ZnS or cryolite
+values on N-BK7 (fused silica below 400 nm). dn/dT = n_eff·(k/λ − α) is the rest of the catalogue shift, so
+S = k. Every value and its source: docs/MATERIAL_PROPERTY_SOURCES.md, section 5.4.
 
 **Thin-film composites.** Each Newport or Andover filter is treated as one equivalent
 Fabry–Pérot cavity whose spacer of order m is the cavity:

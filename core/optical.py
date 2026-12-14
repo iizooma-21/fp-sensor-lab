@@ -264,7 +264,7 @@ class FiberBraggGrating(SensorModel):
 #  Extrinsic Fabry-Perot interferometer (pressure)
 # ============================================================================
 EFPI_MATERIALS = {
-    "Fused silica": dict(E=73.0, nu=0.17, rho=2200.0),
+    "Fused silica": dict(E=73.0, nu=0.16, rho=2201.0),   # Corning HPFS
     "Silicon": dict(E=169.0, nu=0.28, rho=2330.0),
     "Silicon nitride": dict(E=250.0, nu=0.23, rho=3100.0),
 }

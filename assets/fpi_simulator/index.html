@@ -191,6 +191,13 @@ function nSilica(um){const l2=um*um;return Math.sqrt(1+0.6961663*l2/(l2-0.068404
 // as that of silica (it is ~81% SiO2), shifted to match SCHOTT's value.
 const BF_OFFSET=1.47133-nSilica(0.5893);
 const fresnel=n=>((n-1)/(n+1))**2;
+// Fused silica dn/dT(λ): Leviton & Frey 2006 (Corning 7980, 295 K) 400–1200 nm, Rego 2023 at 1550 nm;
+// linear interpolation, constant outside 400–1550 nm (same table as core/databases.py).
+const FS_DNDT=[[400,9.70e-6],[500,9.12e-6],[600,8.86e-6],[700,8.69e-6],[800,8.60e-6],[900,8.52e-6],[1000,8.48e-6],[1200,8.40e-6],[1550,8.30e-6]];
+function dndtSilica(lam){const t=FS_DNDT;if(lam<=t[0][0])return t[0][1];for(let i=1;i<t.length;i++)if(lam<=t[i][0]){const[a,da]=t[i-1],[b,db]=t[i];return da+(db-da)*(lam-a)/(b-a)}return t[t.length-1][1]}
+// Thin-film composites: α = out-of-plane expansion of the spacer film clamped by its substrate,
+// α⊥ = αf + 2νf/(1−νf)(αf − αs) (Takahashi 1995); dn/dT = n_eff(k/λ − α) keeps S = k.
+const A_PERP={1.45:8.193e-5,2.05:6.300e-6}; // cryolite (αf 5.2e-5, νf 0.25) / ZnS (αf 6.65e-6, νf 0.28) on N-BK7 (αs 7.1e-6)
 const L_MAL='<a href="https://www.doi.org/10.1364/JOSA.55.001205" target="_blank" rel="noopener">Malitson 1965</a>',
  L_REGO='<a href="https://www.mdpi.com/1424-8220/23/13/6023" target="_blank" rel="noopener">Rego 2023</a>',
  L_COR='<a href="https://www.corning.com/media/worldwide/csm/documents/HPFS_7980_Germicidal_Irradiation.pdf" target="_blank" rel="noopener">Corning HPFS 7980</a>',
@@ -198,14 +205,15 @@ const L_MAL='<a href="https://www.doi.org/10.1364/JOSA.55.001205" target="_blank
  L_NPS='<a href="https://www.newport.com/p/bandpass-filters/standard-bandpass-filters/" target="_blank" rel="noopener">Newport standard BPF</a>',
  L_NPL='<a href="https://www.newport.com/f/laser-line-bandpass-filters" target="_blank" rel="noopener">Newport laser-line BPF</a>',
  L_AND='<a href="https://www.andovercorp.com/products/bandpass-filters/" target="_blank" rel="noopener">Andover standard BPF</a>',
- L_TAK='Takahashi, Appl. Opt. 34, 667 (1995)',L_MAC='Macleod, Thin-Film Optical Filters',L_FR='Fresnel equation';
+ L_LF='<a href="https://arxiv.org/abs/0805.0091" target="_blank" rel="noopener">Leviton &amp; Frey 2006</a>',
+ L_TAK='Takahashi, Appl. Opt. 34, 667 (1995); Kim &amp; Hwangbo, Opt. Express 12, 5634 (2004)',L_MAC='Macleod, Thin-Film Optical Filters',L_FR='Fresnel equation';
 // spec rows: [quantity, value (fn of synthesized S), justification, source, kind]  kind: m=measured/published, e=estimate/assumption, d=derived
 const BPF_SPEC=ne=>[
  ['Effective index n_eff',()=>ne.toFixed(2),'Andover 2019 standard bandpass catalogue (n* in the angle-shift formula λ_θ = λ₀[1 − (sinθ/n*)²]^½); '+(ne<1.8?'1.45 ↔ low-index (cryolite) spacer':'2.05 ↔ high-index (ZnS) spacer'),L_AND,'m'],
  ['Temperature shift k = dλ/dT',()=>'0.015 nm/°C','Middle of Newport\'s 0.01–0.02 nm/°C specification (linear in T)',L_NPS,'m'],
- ['Effective dn/dT',v=>v.dndt.toExponential(3)+' /°C','Set so the lab reproduces k exactly: dn/dT = n_eff·k/λ',`Derived`,'d'],
- ['Thermal expansion α_eff',()=>'0 (included in dn/dT)','Newport\'s k is a measured total, so it already contains expansion. From mλ = 2n_eff·d: (1/λ)dλ/dT = (1/n)dn/dT + α_eff = k/λ — one equation, two unknowns; every split gives S = k. Film thickening depends on the unpublished substrate (α_eff = (1+ν)/(1−ν)·α_f − 2ν/(1−ν)·α_s), so α_eff = 0 is chosen',L_TAK,'d'],
- ['Face reflectivity R',()=>'0.90','Standalone default only: the Sensor Lab hands over the selected Andover filter\'s equivalent R (finesse = CWL/(m·FWHM)). Assumed for the dielectric mirror stacks. Not a single-surface Fresnel value (one H/L boundary gives only 2.9%); a quarter-wave stack (HL)ᴺH with n_H = 2.05, n_L = 1.45 gives R = 0.84–0.94 for N = 4–5 pairs',L_MAC,'e']];
+ ['Thermal expansion α (spacer, out-of-plane)',v=>v.alpha.toExponential(3)+' /°C','A thin film is clamped in-plane by its substrate, so it grows through its thickness: α⊥ = αf + 2νf/(1−νf)·(αf − αs). '+(ne<1.8?'Cryolite spacer: αf = 5.2×10⁻⁵ /K (bulk α-cryolite volume expansion 1.39–1.73×10⁻⁴ /K ÷ 3; Dolejš &amp; Baker 2006, Gheribi et al. 2017), νf = 0.25 assumed':'ZnS spacer: αf = 6.65×10⁻⁶ /K (bulk CVD ZnS 6.5–6.8×10⁻⁶, Crystran / Coherent), νf = 0.28')+'; substrate N-BK7 αs = 7.1×10⁻⁶ /K (glass type assumed; not published)',L_TAK,'d'],
+ ['Effective dn/dT',v=>v.dndt.toExponential(3)+' /°C','The rest of the measured shift: dn/dT = n_eff·(k/λ − α), so S = λ(dn/dT/n + α) = k exactly'+(ne<1.8?' (negative, as expected for a fluoride spacer; Lorentz–Lorenz estimate for cryolite ≈ −6×10⁻⁵ /K)':' (bulk ZnS: +5.4×10⁻⁵ /K at 633 nm)'),`Derived`,'d'],
+ ['Face reflectivity R',v=>v.R.toFixed(4),'Standalone default only (median equivalent R of the group): the Sensor Lab hands over the selected filter\'s equivalent R (finesse = CWL/(m·FWHM), F = π√R/(1−R))',L_MAC,'d']];
 const MAT={
  borofloat:{name:'Borofloat 33',n:lam=>nSilica(lam/1000)+BF_OFFSET,dndt:()=>3.0e-6,alpha:3.25e-6,R:n=>fresnel(n),
   sRange:lam=>[1e-6,5e-6].map(d=>lam*1e3*(d/(nSilica(lam/1000)+BF_OFFSET)+3.25e-6)),sNote:'dn/dT estimate 1–5×10⁻⁶ /°C',
@@ -214,31 +222,30 @@ const MAT={
    ['Thermal expansion α',()=>'3.25×10⁻⁶ /°C','SCHOTT value for 20–300 °C (ISO 7991), matching the sensor range',L_SCH,'m'],
    ['Face reflectivity R',v=>v.R.toFixed(4),'Uncoated faces, normal incidence: R = ((n−1)/(n+1))²',L_FR,'d']],
   src:'n: SCHOTT datasheet (1.47133 @ 589.3 nm) with silica-shaped dispersion. dn/dT ≈ +3.0×10⁻⁶ /°C is an estimate (SCHOTT publishes none). α = 3.25×10⁻⁶ /°C (SCHOTT). R: uncoated glass faces (Fresnel).'},
- silica:{name:'Fused silica',n:lam=>nSilica(lam/1000),dndt:()=>8.3e-6,alpha:0.55e-6,R:n=>fresnel(n),
-  sRange:lam=>[8.16e-6,8.53e-6].map(d=>lam*1e3*(d/nSilica(lam/1000)+0.55e-6)),sNote:'measured dn/dT 8.16–8.53×10⁻⁶ /°C',
+ silica:{name:'Fused silica',n:lam=>nSilica(lam/1000),dndt:lam=>dndtSilica(lam),alpha:0.55e-6,R:n=>fresnel(n),
+  sRange:lam=>[8.16/8.3,8.53/8.3].map(f=>lam*1e3*(f*dndtSilica(lam)/nSilica(lam/1000)+0.55e-6)),sNote:'dn/dT ±2% (spread of measured silica glasses)',
   spec:[['Refractive index n(λ)',v=>v.n0.toFixed(5),'Malitson Sellmeier, fitted at 60 wavelengths 0.21–3.71 µm at 20 °C (residual ~10⁻⁵); valid at any λ typed',L_MAL,'m'],
-   ['Thermo-optic dn/dT',()=>'8.3×10⁻⁶ /°C','Measured 8.16–8.53×10⁻⁶ at 1.55 µm, 293 K for four silica glasses; middle value',L_REGO,'m'],
+   ['Thermo-optic dn/dT',v=>v.dndt.toExponential(3)+' /°C','Measured for Corning 7980 at 295 K: 9.70×10⁻⁶ at 400 nm, 8.86 at 600 nm, 8.60 at 800 nm, 8.40×10⁻⁶ at 1200 nm; 8.3×10⁻⁶ at 1550 nm (8.16–8.53 for four silica glasses). Linearly interpolated at the laser wavelength',L_LF+' + '+L_REGO,'m'],
    ['Thermal expansion α',()=>'0.55×10⁻⁶ /°C','Corning lists 0.52 (5–35 °C) and 0.57 ppm/°C (0–200 °C); value between them',L_COR,'m'],
    ['Face reflectivity R',v=>v.R.toFixed(4),'Uncoated faces, normal incidence: R = ((n−1)/(n+1))²',L_FR,'d']],
-  src:'n: Malitson Sellmeier. dn/dT = 8.3×10⁻⁶ /°C (measured 8.16–8.53×10⁻⁶ at 1550 nm, 20 °C). α = 0.55×10⁻⁶ /°C. R: uncoated glass faces (Fresnel).'},
- bpf145:{name:'Composite material with n_eff=1.45',n:()=>1.45,dndt:lam=>1.45*0.015/lam,alpha:0,R:()=>0.90,sRange:()=>[10,20],sNote:'Newport 0.01–0.02 nm/°C',spec:BPF_SPEC(1.45),
-  src:'Thin-film bandpass filter, low-index spacer: n_eff = 1.45. Temperature shift 0.015 nm/°C (middle of Newport\'s 0.01–0.02 nm/°C spec), applied as an effective dn/dT that already includes expansion. R = 0.90 assumed for the dielectric mirror stacks.'},
- bpf205:{name:'Composite material with n_eff=2.05',n:()=>2.05,dndt:lam=>2.05*0.015/lam,alpha:0,R:()=>0.90,sRange:()=>[10,20],sNote:'Newport 0.01–0.02 nm/°C',spec:BPF_SPEC(2.05),
-  src:'Thin-film bandpass filter, high-index spacer: n_eff = 2.05. Temperature shift 0.015 nm/°C (middle of Newport\'s 0.01–0.02 nm/°C spec), applied as an effective dn/dT that already includes expansion. R = 0.90 assumed for the dielectric mirror stacks.'}
+  src:'n: Malitson Sellmeier. dn/dT(λ) measured (Leviton & Frey 2006, 9.70×10⁻⁶ at 400 nm to 8.3×10⁻⁶ at 1550 nm). α = 0.55×10⁻⁶ /°C. R: uncoated glass faces (Fresnel).'},
+ bpf145:{name:'Composite material with n_eff=1.45',n:()=>1.45,dndt:lam=>1.45*(0.015/lam-A_PERP[1.45]),alpha:A_PERP[1.45],R:()=>0.8805,sRange:()=>[10,20],sNote:'Newport 0.01–0.02 nm/°C',spec:BPF_SPEC(1.45),
+  src:'Thin-film bandpass filter, low-index spacer: n_eff = 1.45. Temperature shift 0.015 nm/°C (middle of Newport\'s 0.01–0.02 nm/°C spec), split into the cryolite spacer\'s out-of-plane expansion α = 8.19×10⁻⁵ /°C (layer-stack model) and dn/dT = n_eff(k/λ − α). R = median equivalent R of the Andover n_eff = 1.45 filters.'},
+ bpf205:{name:'Composite material with n_eff=2.05',n:()=>2.05,dndt:lam=>2.05*(0.015/lam-A_PERP[2.05]),alpha:A_PERP[2.05],R:()=>0.9713,sRange:()=>[10,20],sNote:'Newport 0.01–0.02 nm/°C',spec:BPF_SPEC(2.05),
+  src:'Thin-film bandpass filter, high-index spacer: n_eff = 2.05. Temperature shift 0.015 nm/°C (middle of Newport\'s 0.01–0.02 nm/°C spec), split into the ZnS spacer\'s out-of-plane expansion α = 6.30×10⁻⁶ /°C (layer-stack model) and dn/dT = n_eff(k/λ − α). R = median equivalent R of the Andover n_eff = 2.05 filters.'}
 };
 // ---- [Sensor Lab integration] values handed over by the Sensor Lab's Synthesize button ----
 // window.FPI_INIT = {values:{mat,a,L,fl,lam,V0,Pw,lw,G,Tmin,Tmax,Tref}, custom:{n,dndt,alpha,R}|null}
 const INJ=window.FPI_INIT||null;
 // [Sensor Lab integration] a further effective-index composite (e.g. a Newport filter group) handed
-// over as inj_mat:{name,n,k,R,src}: k = temperature shift [nm/°C], applied as dn/dT = n·k/λ, α = 0.
-if(INJ&&INJ.inj_mat){const q=INJ.inj_mat;
- MAT.inj={name:q.name,n:()=>q.n,dndt:lam=>q.n*q.k/lam,alpha:0,R:()=>q.R,sRange:()=>[10,20],sNote:'catalogue 0.01–0.02 nm/°C',
-  spec:[['Effective index n_eff',()=>q.n.toFixed(2),'Catalogue effective index of the thin-film filter',q.n===1.45||q.n===2.05?L_AND:L_NPS,'m'],
-   ['Temperature shift k = dλ/dT',()=>q.k.toFixed(3)+' nm/°C','Middle of the catalogue 0.01–0.02 nm/°C specification (linear in T)',L_NPS,'m'],
-   ['Effective dn/dT',v=>v.dndt.toExponential(3)+' /°C','Set so the lab reproduces k exactly: dn/dT = n_eff·k/λ','Derived','d'],
-   ['Thermal expansion α_eff',()=>'0 (included in dn/dT)','The catalogue k is a measured total, so it already contains expansion',L_TAK,'d'],
-   ['Face reflectivity R',()=>q.R.toFixed(4),'Equivalent single-cavity reflectivity of the selected filter: F = CWL/(m·FWHM), R from F = π√R/(1−R)','Derived','d']],
-  src:q.src};
+// over as inj_mat:{name,n,k,alpha,R,src,rows}: k = temperature shift [nm/°C], α = spacer out-of-plane
+// expansion (layer-stack model), dn/dT = n(k/λ − α); rows = [quantity, value, source/method, status] from Python.
+if(INJ&&INJ.inj_mat){const q=INJ.inj_mat,qa=+q.alpha||0,KIND={published:'m',derived:'d',assumption:'e'};
+ const live={'Thermo-optic dn/dT (effective)':v=>v.dndt.toExponential(3)+' /°C','Face reflectivity R':v=>v.R.toFixed(4),
+  'Sensitivity S = λ(dn/dT/n + α)':v=>(v.lam*1e3*(v.dndt/v.n0+v.alpha)).toFixed(2)+' pm/°C'};
+ const rows=(q.rows||[]).map(r=>[r[0],live[r[0]]||(()=>r[1]),r[2],r[0].startsWith('Temperature shift')?L_NPS:(/^(Effective index|Face reflectivity)/.test(r[0])?(q.n===1.45||q.n===2.05?L_AND:L_NPS):''),KIND[String(r[3]).split(' ')[0]]||'e']);
+ MAT.inj={name:q.name,n:()=>q.n,dndt:lam=>q.n*(q.k/lam-qa),alpha:qa,R:()=>q.R,sRange:()=>[10,20],sNote:'catalogue 0.01–0.02 nm/°C',
+  spec:rows.length?rows:BPF_SPEC(q.n),src:q.src};
  const o=document.createElement('option');o.value='inj';o.textContent=q.name;$('mat').insertBefore(o,$('mat').querySelector('option[value=custom]'));}
 // Custom material: n, dn/dT, α and R come from the four material fields (same fields as the
 // Sensor Lab's Custom parameters); for a catalogue material those fields show its values, read-only.
