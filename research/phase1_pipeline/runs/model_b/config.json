@@ -1,0 +1,18 @@
+{
+ "stage1": {
+  "epochs": 80,
+  "lr": 0.002,
+  "wd": 0.0001,
+  "bs": 64,
+  "patience": 15,
+  "warmup": 2
+ },
+ "stage2": {
+  "epochs": 60,
+  "lr": 0.0007,
+  "wd": 0.0001,
+  "bs": 64,
+  "patience": 15,
+  "warmup": 1
+ }
+}

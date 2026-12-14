@@ -1,0 +1,23 @@
+parameters: Model A 2,834,809  Model B 1,280,065
+fwd/bwd ideal val model A: pred (16,), loss 0.2769, all grads finite True, params without gradient 0/75
+fwd/bwd ideal val model B: pred (16,), loss 0.2105, all grads finite True, params without gradient 0/93
+fwd/bwd noisy val model A: pred (16,), loss 0.2738, all grads finite True, params without gradient 0/75
+fwd/bwd noisy val model B: pred (16,), loss 0.2108, all grads finite True, params without gradient 0/93
+CPU timing, 1 thread(s), batch 1 unless noted (ms): {"centre_estimate_pair_ms": 6.11, "B_frontend_ms": 2.47, "B_net_ms": 5.59, "A_ms": 52.14, "A_batch32_ms_per_img": 63.99, "B_batch32_ms_per_img": 4.29, "B_net_only_ms": 2.37}
+CPU timing, 4 thread(s), batch 1 unless noted (ms): {"centre_estimate_pair_ms": 1.76, "B_frontend_ms": 0.84, "B_net_ms": 3.21, "A_ms": 16.97, "A_batch32_ms_per_img": 21.83, "B_batch32_ms_per_img": 1.15, "B_net_only_ms": 1.69}
+
+smoke test 1: overfit 64 ideal training samples
+   model B: loss 0.2790 -> 0.001520 in 300 steps (38s); train-set MAE 0.190 C (eval mode)
+   model A: loss 0.2437 -> 0.004562 in 150 steps (886s); train-set MAE 0.272 C (eval mode)
+
+smoke test 2: Model B, 3 epochs on precomputed ideal-train profiles (no augmentation needed: profiles are rotation invariant)
+   precomputed 8500 profiles in 23s
+   before training: val MAE 6.74 C
+   epoch 1: train loss 0.0690, ideal val MAE 1.26 C (14s)
+   epoch 2: train loss 0.0234, ideal val MAE 0.71 C (27s)
+   epoch 3: train loss 0.0119, ideal val MAE 0.27 C (41s)
+
+smoke test 3: Model A, 120 steps on ideal train (batch 16, with augmentation), loss trend only
+   loss first 20 steps 0.2510 -> last 20 0.0368; 1249 ms/step -> ~9 min per epoch on this CPU
+
+wrote /tmp/p2

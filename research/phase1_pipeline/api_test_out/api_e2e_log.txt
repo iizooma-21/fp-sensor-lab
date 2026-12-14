@@ -1,0 +1,8 @@
+health: {"status": "ok", "version": "1.0.0", "models": {"two_image": true, "single_image": true}}
+out-of-range wavelength -> HTTP 422: wavelength_nm must be within 375.0-1550.0 nm (got 2000.0)
+garbage upload -> HTTP 422: image: could not read image (UnidentifiedImageError)
+CORS preflight from https://example-site.com -> HTTP 200, allow-origin: *
+noisy val  two_image    n=1500: MAE 0.077 C, p95 0.224, max 1.39 | flagged 7.1% (catches 1/1 errors >1 C) | confident MAE 0.066, max 0.38 | server 16.9 ms, round trip 27.8 ms
+noisy val  single_image n=1500: MAE 0.085 C, p95 0.216, max 1.22 | flagged 7.1% (catches 4/4 errors >1 C) | confident MAE 0.071, max 0.32 | server 39.4 ms, round trip 47.1 ms
+noisy test two_image    n=1500: MAE 0.092 C, p95 0.229, max 22.64 | flagged 7.1% (catches 3/3 errors >1 C) | confident MAE 0.068, max 0.39 | server 12.6 ms, round trip 22.8 ms
+noisy test single_image n=1500: MAE 0.118 C, p95 0.223, max 29.22 | flagged 7.1% (catches 4/4 errors >1 C) | confident MAE 0.070, max 0.42 | server 37.1 ms, round trip 45.4 ms

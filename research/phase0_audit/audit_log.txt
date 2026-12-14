@@ -1,0 +1,172 @@
+Found 9 .npz files
+
+== FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/test_ideal.npz
+  kind=ideal split=test N=1500 size=52.0 MB
+  missing keys=[] extra keys=[]
+    ref              (1500, 256, 256)     uint8   
+    cur              (1500, 256, 256)     uint8   
+    prof_ref         (1500, 1024)         float32  NaN=0 Inf=0
+    prof_cur         (1500, 1024)         float32  NaN=0 Inf=0
+    ids              (1500,)              int64   
+    wavelength_nm    (1500,)              float32  NaN=0 Inf=0
+    focal_length_mm  (1500,)              float32  NaN=0 Inf=0
+    dlambda_pm       (1500,)              float32  NaN=0 Inf=0
+    dn               (1500,)              float64  NaN=0 Inf=0
+    dT_C             (1500,)              float32  NaN=0 Inf=0
+    fsr_pm           (1500,)              float32  NaN=0 Inf=0
+
+== FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/train_ideal.npz
+  kind=ideal split=train N=7000 size=242.6 MB
+  missing keys=[] extra keys=[]
+    ref              (7000, 256, 256)     uint8   
+    cur              (7000, 256, 256)     uint8   
+    prof_ref         (7000, 1024)         float32  NaN=0 Inf=0
+    prof_cur         (7000, 1024)         float32  NaN=0 Inf=0
+    ids              (7000,)              int64   
+    wavelength_nm    (7000,)              float32  NaN=0 Inf=0
+    focal_length_mm  (7000,)              float32  NaN=0 Inf=0
+    dlambda_pm       (7000,)              float32  NaN=0 Inf=0
+    dn               (7000,)              float64  NaN=0 Inf=0
+    dT_C             (7000,)              float32  NaN=0 Inf=0
+    fsr_pm           (7000,)              float32  NaN=0 Inf=0
+
+== FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/val_ideal.npz
+  kind=ideal split=val N=1500 size=52.3 MB
+  missing keys=[] extra keys=[]
+    ref              (1500, 256, 256)     uint8   
+    cur              (1500, 256, 256)     uint8   
+    prof_ref         (1500, 1024)         float32  NaN=0 Inf=0
+    prof_cur         (1500, 1024)         float32  NaN=0 Inf=0
+    ids              (1500,)              int64   
+    wavelength_nm    (1500,)              float32  NaN=0 Inf=0
+    focal_length_mm  (1500,)              float32  NaN=0 Inf=0
+    dlambda_pm       (1500,)              float32  NaN=0 Inf=0
+    dn               (1500,)              float64  NaN=0 Inf=0
+    dT_C             (1500,)              float32  NaN=0 Inf=0
+    fsr_pm           (1500,)              float32  NaN=0 Inf=0
+
+== FPI_Fringe_Dataset_part2_noisy_val_test/fpi_dataset/data/test_noisy.npz
+  kind=noisy split=test N=1500 size=123.1 MB
+  missing keys=[] extra keys=[]
+    ref              (1500, 256, 256)     uint8   
+    cur              (1500, 256, 256)     uint8   
+    ids              (1500,)              int64   
+    wavelength_nm    (1500,)              float32  NaN=0 Inf=0
+    focal_length_mm  (1500,)              float32  NaN=0 Inf=0
+    dlambda_pm       (1500,)              float32  NaN=0 Inf=0
+    dn               (1500,)              float64  NaN=0 Inf=0
+    dT_C             (1500,)              float32  NaN=0 Inf=0
+    fsr_pm           (1500,)              float32  NaN=0 Inf=0
+
+== FPI_Fringe_Dataset_part2_noisy_val_test/fpi_dataset/data/val_noisy.npz
+  kind=noisy split=val N=1500 size=124.0 MB
+  missing keys=[] extra keys=[]
+    ref              (1500, 256, 256)     uint8   
+    cur              (1500, 256, 256)     uint8   
+    ids              (1500,)              int64   
+    wavelength_nm    (1500,)              float32  NaN=0 Inf=0
+    focal_length_mm  (1500,)              float32  NaN=0 Inf=0
+    dlambda_pm       (1500,)              float32  NaN=0 Inf=0
+    dn               (1500,)              float64  NaN=0 Inf=0
+    dT_C             (1500,)              float32  NaN=0 Inf=0
+    fsr_pm           (1500,)              float32  NaN=0 Inf=0
+
+== FPI_Fringe_Dataset_part3_noisy_train_a/fpi_dataset/data/train_noisy_part1.npz
+  kind=noisy split=train N=3500 size=288.5 MB
+  missing keys=[] extra keys=[]
+    ref              (3500, 256, 256)     uint8   
+    cur              (3500, 256, 256)     uint8   
+    ids              (3500,)              int64   
+    wavelength_nm    (3500,)              float32  NaN=0 Inf=0
+    focal_length_mm  (3500,)              float32  NaN=0 Inf=0
+    dlambda_pm       (3500,)              float32  NaN=0 Inf=0
+    dn               (3500,)              float64  NaN=0 Inf=0
+    dT_C             (3500,)              float32  NaN=0 Inf=0
+    fsr_pm           (3500,)              float32  NaN=0 Inf=0
+
+== FPI_Fringe_Dataset_part3_noisy_train_a_1/fpi_dataset/data/train_noisy_part1.npz
+  kind=noisy split=train N=3500 size=288.5 MB
+  missing keys=[] extra keys=[]
+    ref              (3500, 256, 256)     uint8   
+    cur              (3500, 256, 256)     uint8   
+    ids              (3500,)              int64   
+    wavelength_nm    (3500,)              float32  NaN=0 Inf=0
+    focal_length_mm  (3500,)              float32  NaN=0 Inf=0
+    dlambda_pm       (3500,)              float32  NaN=0 Inf=0
+    dn               (3500,)              float64  NaN=0 Inf=0
+    dT_C             (3500,)              float32  NaN=0 Inf=0
+    fsr_pm           (3500,)              float32  NaN=0 Inf=0
+
+== FPI_Fringe_Dataset_part4_noisy_train_b/fpi_dataset/data/train_noisy_part2.npz
+  kind=noisy split=train N=3500 size=288.3 MB
+  missing keys=[] extra keys=[]
+    ref              (3500, 256, 256)     uint8   
+    cur              (3500, 256, 256)     uint8   
+    ids              (3500,)              int64   
+    wavelength_nm    (3500,)              float32  NaN=0 Inf=0
+    focal_length_mm  (3500,)              float32  NaN=0 Inf=0
+    dlambda_pm       (3500,)              float32  NaN=0 Inf=0
+    dn               (3500,)              float64  NaN=0 Inf=0
+    dT_C             (3500,)              float32  NaN=0 Inf=0
+    fsr_pm           (3500,)              float32  NaN=0 Inf=0
+
+== FPI_Fringe_Dataset_part4_noisy_train_b_1/fpi_dataset/data/train_noisy_part2.npz
+  kind=noisy split=train N=3500 size=288.3 MB
+  missing keys=[] extra keys=[]
+    ref              (3500, 256, 256)     uint8   
+    cur              (3500, 256, 256)     uint8   
+    ids              (3500,)              int64   
+    wavelength_nm    (3500,)              float32  NaN=0 Inf=0
+    focal_length_mm  (3500,)              float32  NaN=0 Inf=0
+    dlambda_pm       (3500,)              float32  NaN=0 Inf=0
+    dn               (3500,)              float64  NaN=0 Inf=0
+    dT_C             (3500,)              float32  NaN=0 Inf=0
+    fsr_pm           (3500,)              float32  NaN=0 Inf=0
+
+== Duplicate check between files
+   {'a': 'FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/test_ideal.npz', 'b': 'FPI_Fringe_Dataset_part2_noisy_val_test/fpi_dataset/data/test_noisy.npz', 'identical_file_bytes': False, 'identical_arrays': False, 'shared_ids': 1500, 'shared_identical_image_pairs': 0}
+   {'a': 'FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/train_ideal.npz', 'b': 'FPI_Fringe_Dataset_part3_noisy_train_a/fpi_dataset/data/train_noisy_part1.npz', 'identical_file_bytes': False, 'identical_arrays': False, 'shared_ids': 3500, 'shared_identical_image_pairs': 0}
+   {'a': 'FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/train_ideal.npz', 'b': 'FPI_Fringe_Dataset_part3_noisy_train_a_1/fpi_dataset/data/train_noisy_part1.npz', 'identical_file_bytes': False, 'identical_arrays': False, 'shared_ids': 3500, 'shared_identical_image_pairs': 0}
+   {'a': 'FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/train_ideal.npz', 'b': 'FPI_Fringe_Dataset_part4_noisy_train_b/fpi_dataset/data/train_noisy_part2.npz', 'identical_file_bytes': False, 'identical_arrays': False, 'shared_ids': 3500, 'shared_identical_image_pairs': 0}
+   {'a': 'FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/train_ideal.npz', 'b': 'FPI_Fringe_Dataset_part4_noisy_train_b_1/fpi_dataset/data/train_noisy_part2.npz', 'identical_file_bytes': False, 'identical_arrays': False, 'shared_ids': 3500, 'shared_identical_image_pairs': 0}
+   {'a': 'FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/val_ideal.npz', 'b': 'FPI_Fringe_Dataset_part2_noisy_val_test/fpi_dataset/data/val_noisy.npz', 'identical_file_bytes': False, 'identical_arrays': False, 'shared_ids': 1500, 'shared_identical_image_pairs': 0}
+   {'a': 'FPI_Fringe_Dataset_part3_noisy_train_a/fpi_dataset/data/train_noisy_part1.npz', 'b': 'FPI_Fringe_Dataset_part3_noisy_train_a_1/fpi_dataset/data/train_noisy_part1.npz', 'identical_file_bytes': True, 'identical_arrays': True, 'shared_ids': 3500, 'shared_identical_image_pairs': 3500}
+   {'a': 'FPI_Fringe_Dataset_part4_noisy_train_b/fpi_dataset/data/train_noisy_part2.npz', 'b': 'FPI_Fringe_Dataset_part4_noisy_train_b_1/fpi_dataset/data/train_noisy_part2.npz', 'identical_file_bytes': True, 'identical_arrays': True, 'shared_ids': 3500, 'shared_identical_image_pairs': 3500}
+
+== Split overlap by sample id (expected: ideal vs noisy share ids; train/val/test disjoint)
+  ideal train∩val: 0
+  ideal train∩test: 0
+  ideal val∩test: 0
+  noisy train∩val: 0
+  noisy train∩test: 0
+  noisy val∩test: 0
+  train: ideal ids == noisy ids? True (ideal 7000, noisy 7000)
+  val: ideal ids == noisy ids? True (ideal 1500, noisy 1500)
+  test: ideal ids == noisy ids? True (ideal 1500, noisy 1500)
+  unique ids per (kind, split): {'ideal:test': 1500, 'ideal:train': 7000, 'ideal:val': 1500, 'noisy:test': 1500, 'noisy:val': 1500, 'noisy:train': 7000}
+
+== labels.csv: 10000 rows, splits {'train': 7000, 'test': 1500, 'val': 1500}
+  NaN cells: 0
+  FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/test_ideal.npz: split matches csv=True, max rel err vs csv=5.88e-08
+  FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/train_ideal.npz: split matches csv=True, max rel err vs csv=5.92e-08
+  FPI_Fringe_Dataset_part1_code_labels_ideal/fpi_dataset/data/val_ideal.npz: split matches csv=True, max rel err vs csv=5.89e-08
+  FPI_Fringe_Dataset_part2_noisy_val_test/fpi_dataset/data/test_noisy.npz: split matches csv=True, max rel err vs csv=5.88e-08
+  FPI_Fringe_Dataset_part2_noisy_val_test/fpi_dataset/data/val_noisy.npz: split matches csv=True, max rel err vs csv=5.89e-08
+  FPI_Fringe_Dataset_part3_noisy_train_a/fpi_dataset/data/train_noisy_part1.npz: split matches csv=True, max rel err vs csv=5.92e-08
+  FPI_Fringe_Dataset_part3_noisy_train_a_1/fpi_dataset/data/train_noisy_part1.npz: split matches csv=True, max rel err vs csv=5.92e-08
+  FPI_Fringe_Dataset_part4_noisy_train_b/fpi_dataset/data/train_noisy_part2.npz: split matches csv=True, max rel err vs csv=5.90e-08
+  FPI_Fringe_Dataset_part4_noisy_train_b_1/fpi_dataset/data/train_noisy_part2.npz: split matches csv=True, max rel err vs csv=5.90e-08
+
+== Outliers (|robust z| > 6) and physical ranges
+  wavelength_nm            min=     375.3 max=      1550 median=     968.5 outliers=0
+  focal_length_mm          min=       100 max=     501.8 median=     200.7 outliers=0
+  dlambda_pm               min=    -193.3 max=     195.7 median=   -0.2509 outliers=0
+  dT_C                     min=    -20.04 max=     20.24 median=  -0.05705 outliers=0
+  fsr_pm                   min=      23.9 max=     415.7 median=     161.6 outliers=0
+  dlambda_over_fsr         min=   -0.4798 max=    0.4799 median= -0.002276 outliers=0
+  rings_across_field       min=     1.157 max=     120.8 median=     12.05 outliers=99
+  edge_fringe_period_px    min=    0.5359 max=     55.35 median=      5.33 outliers=473
+  resolved_radius_frac     min=    0.2622 max=         1 median=         1 outliers=1880
+  max |dT(csv) - dT(dlambda) physics| = 1.07e-14 C
+  fraction edge_fringe_period_px < 2: 0.188
+  focal lengths used: 38 distinct

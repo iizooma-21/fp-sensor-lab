@@ -1,0 +1,154 @@
+profiles ready in 45s: ideal/train=7000, ideal/val=1500, noisy/train=7000, noisy/val=1500
+Model B parameters: 1,280,065
+[stage1_ideal] ep   1  loss 0.09510  lr 1.01e-03  val MAE 1.102 C  p95 3.290  max 35.66  (13s) *
+[stage1_ideal] ep   2  loss 0.03093  lr 2.00e-03  val MAE 1.301 C  p95 3.605  max 7.65  (26s)
+[stage1_ideal] ep   3  loss 0.02609  lr 2.00e-03  val MAE 0.562 C  p95 1.477  max 4.54  (38s) *
+[stage1_ideal] ep   4  loss 0.01983  lr 2.00e-03  val MAE 0.958 C  p95 2.253  max 3.37  (51s)
+[stage1_ideal] ep   5  loss 0.01426  lr 1.99e-03  val MAE 0.574 C  p95 1.698  max 4.80  (63s)
+[stage1_ideal] ep   6  loss 0.01591  lr 1.99e-03  val MAE 4.568 C  p95 23.001  max 41.15  (76s)
+[stage1_ideal] ep   7  loss 0.01684  lr 1.98e-03  val MAE 0.689 C  p95 1.733  max 13.51  (89s)
+[stage1_ideal] ep   8  loss 0.01728  lr 1.97e-03  val MAE 0.573 C  p95 1.549  max 7.77  (101s)
+[stage1_ideal] ep   9  loss 0.01155  lr 1.96e-03  val MAE 0.615 C  p95 1.701  max 5.44  (113s)
+[stage1_ideal] ep  10  loss 0.01104  lr 1.95e-03  val MAE 0.306 C  p95 0.902  max 3.19  (125s) *
+[stage1_ideal] ep  11  loss 0.01046  lr 1.94e-03  val MAE 0.397 C  p95 1.103  max 2.54  (138s)
+[stage1_ideal] ep  12  loss 0.01321  lr 1.92e-03  val MAE 2.449 C  p95 15.812  max 34.94  (150s)
+[stage1_ideal] ep  13  loss 0.01243  lr 1.90e-03  val MAE 0.288 C  p95 0.724  max 2.24  (163s) *
+[stage1_ideal] ep  14  loss 0.00966  lr 1.89e-03  val MAE 0.557 C  p95 1.718  max 3.97  (176s)
+[stage1_ideal] ep  15  loss 0.00901  lr 1.87e-03  val MAE 0.319 C  p95 0.852  max 2.21  (188s)
+[stage1_ideal] ep  16  loss 0.00859  lr 1.85e-03  val MAE 0.337 C  p95 0.972  max 15.83  (200s)
+[stage1_ideal] ep  17  loss 0.00760  lr 1.82e-03  val MAE 0.235 C  p95 0.761  max 1.38  (213s) *
+[stage1_ideal] ep  18  loss 0.00686  lr 1.80e-03  val MAE 0.376 C  p95 1.091  max 2.87  (225s)
+[stage1_ideal] ep  19  loss 0.00746  lr 1.77e-03  val MAE 0.215 C  p95 0.608  max 2.20  (237s) *
+[stage1_ideal] ep  20  loss 0.00622  lr 1.75e-03  val MAE 0.199 C  p95 0.598  max 2.16  (250s) *
+[stage1_ideal] ep  21  loss 0.00920  lr 1.72e-03  val MAE 0.372 C  p95 0.971  max 4.92  (264s)
+[stage1_ideal] ep  22  loss 0.00788  lr 1.69e-03  val MAE 0.258 C  p95 0.681  max 1.84  (276s)
+[stage1_ideal] ep  23  loss 0.00584  lr 1.66e-03  val MAE 0.424 C  p95 1.078  max 2.80  (288s)
+[stage1_ideal] ep  24  loss 0.00592  lr 1.63e-03  val MAE 0.216 C  p95 0.645  max 1.64  (301s)
+[stage1_ideal] ep  25  loss 0.00521  lr 1.60e-03  val MAE 0.191 C  p95 0.580  max 2.06  (313s) *
+[stage1_ideal] ep  26  loss 0.00475  lr 1.57e-03  val MAE 0.234 C  p95 0.672  max 2.23  (325s)
+[stage1_ideal] ep  27  loss 0.00485  lr 1.53e-03  val MAE 0.346 C  p95 0.970  max 3.68  (338s)
+[stage1_ideal] ep  28  loss 0.00429  lr 1.50e-03  val MAE 0.245 C  p95 0.762  max 1.56  (350s)
+[stage1_ideal] ep  29  loss 0.00386  lr 1.46e-03  val MAE 0.187 C  p95 0.553  max 1.74  (362s) *
+[stage1_ideal] ep  30  loss 0.00396  lr 1.43e-03  val MAE 0.186 C  p95 0.505  max 1.48  (374s) *
+[stage1_ideal] ep  31  loss 0.00386  lr 1.39e-03  val MAE 0.237 C  p95 0.672  max 1.60  (387s)
+[stage1_ideal] ep  32  loss 0.00307  lr 1.35e-03  val MAE 0.191 C  p95 0.499  max 2.11  (401s)
+[stage1_ideal] ep  33  loss 0.00386  lr 1.32e-03  val MAE 0.156 C  p95 0.425  max 4.42  (413s) *
+[stage1_ideal] ep  34  loss 0.00334  lr 1.28e-03  val MAE 0.138 C  p95 0.410  max 2.28  (426s) *
+[stage1_ideal] ep  35  loss 0.00328  lr 1.24e-03  val MAE 0.164 C  p95 0.460  max 2.13  (439s)
+[stage1_ideal] ep  36  loss 0.00303  lr 1.20e-03  val MAE 0.163 C  p95 0.487  max 1.57  (452s)
+[stage1_ideal] ep  37  loss 0.00280  lr 1.16e-03  val MAE 0.168 C  p95 0.438  max 1.62  (464s)
+[stage1_ideal] ep  38  loss 0.00233  lr 1.12e-03  val MAE 0.173 C  p95 0.457  max 2.53  (476s)
+[stage1_ideal] ep  39  loss 0.00242  lr 1.08e-03  val MAE 0.194 C  p95 0.506  max 1.92  (489s)
+[stage1_ideal] ep  40  loss 0.00242  lr 1.04e-03  val MAE 0.203 C  p95 0.515  max 1.83  (502s)
+[stage1_ideal] ep  41  loss 0.00249  lr 1.00e-03  val MAE 0.227 C  p95 0.575  max 1.67  (514s)
+[stage1_ideal] ep  42  loss 0.00195  lr 9.60e-04  val MAE 0.157 C  p95 0.404  max 1.73  (527s)
+[stage1_ideal] ep  43  loss 0.00182  lr 9.20e-04  val MAE 0.121 C  p95 0.355  max 1.92  (540s) *
+[stage1_ideal] ep  44  loss 0.00196  lr 8.79e-04  val MAE 0.136 C  p95 0.357  max 1.76  (554s)
+[stage1_ideal] ep  45  loss 0.00177  lr 8.40e-04  val MAE 0.156 C  p95 0.415  max 1.32  (567s)
+[stage1_ideal] ep  46  loss 0.00182  lr 8.00e-04  val MAE 0.116 C  p95 0.310  max 1.52  (580s) *
+[stage1_ideal] ep  47  loss 0.00173  lr 7.61e-04  val MAE 0.158 C  p95 0.424  max 1.39  (593s)
+[stage1_ideal] ep  48  loss 0.00244  lr 7.22e-04  val MAE 0.129 C  p95 0.340  max 1.52  (606s)
+[stage1_ideal] ep  49  loss 0.00159  lr 6.83e-04  val MAE 0.121 C  p95 0.300  max 1.21  (618s)
+[stage1_ideal] ep  50  loss 0.00137  lr 6.45e-04  val MAE 0.123 C  p95 0.353  max 1.43  (632s)
+[stage1_ideal] ep  51  loss 0.00144  lr 6.08e-04  val MAE 0.140 C  p95 0.384  max 1.35  (645s)
+[stage1_ideal] ep  52  loss 0.00121  lr 5.71e-04  val MAE 0.120 C  p95 0.345  max 1.42  (660s)
+[stage1_ideal] ep  53  loss 0.00144  lr 5.35e-04  val MAE 0.135 C  p95 0.412  max 1.21  (673s)
+[stage1_ideal] ep  54  loss 0.00119  lr 5.00e-04  val MAE 0.095 C  p95 0.308  max 1.57  (686s) *
+[stage1_ideal] ep  55  loss 0.00109  lr 4.66e-04  val MAE 0.130 C  p95 0.377  max 1.06  (699s)
+[stage1_ideal] ep  56  loss 0.00096  lr 4.32e-04  val MAE 0.087 C  p95 0.244  max 1.16  (711s) *
+[stage1_ideal] ep  57  loss 0.00101  lr 3.99e-04  val MAE 0.094 C  p95 0.272  max 1.19  (724s)
+[stage1_ideal] ep  58  loss 0.00088  lr 3.68e-04  val MAE 0.092 C  p95 0.277  max 1.32  (737s)
+[stage1_ideal] ep  59  loss 0.00084  lr 3.37e-04  val MAE 0.114 C  p95 0.302  max 1.16  (750s)
+[stage1_ideal] ep  60  loss 0.00084  lr 3.07e-04  val MAE 0.082 C  p95 0.220  max 1.09  (762s) *
+[stage1_ideal] ep  61  loss 0.00067  lr 2.79e-04  val MAE 0.077 C  p95 0.213  max 1.06  (775s) *
+[stage1_ideal] ep  62  loss 0.00073  lr 2.51e-04  val MAE 0.090 C  p95 0.248  max 1.36  (787s)
+[stage1_ideal] ep  63  loss 0.00076  lr 2.25e-04  val MAE 0.092 C  p95 0.279  max 1.01  (799s)
+[stage1_ideal] ep  64  loss 0.00064  lr 2.01e-04  val MAE 0.096 C  p95 0.302  max 0.90  (812s)
+[stage1_ideal] ep  65  loss 0.00060  lr 1.77e-04  val MAE 0.066 C  p95 0.193  max 1.16  (826s) *
+[stage1_ideal] ep  66  loss 0.00055  lr 1.55e-04  val MAE 0.100 C  p95 0.273  max 1.24  (838s)
+[stage1_ideal] ep  67  loss 0.00056  lr 1.34e-04  val MAE 0.087 C  p95 0.292  max 0.94  (851s)
+[stage1_ideal] ep  68  loss 0.00050  lr 1.15e-04  val MAE 0.073 C  p95 0.199  max 1.05  (864s)
+[stage1_ideal] ep  69  loss 0.00049  lr 9.65e-05  val MAE 0.079 C  p95 0.235  max 0.97  (876s)
+[stage1_ideal] ep  70  loss 0.00049  lr 8.00e-05  val MAE 0.084 C  p95 0.252  max 1.15  (889s)
+[stage1_ideal] ep  71  loss 0.00049  lr 6.50e-05  val MAE 0.069 C  p95 0.199  max 0.97  (902s)
+[stage1_ideal] ep  72  loss 0.00048  lr 5.15e-05  val MAE 0.078 C  p95 0.220  max 1.15  (916s)
+[stage1_ideal] ep  73  loss 0.00044  lr 3.95e-05  val MAE 0.067 C  p95 0.190  max 1.04  (929s)
+[stage1_ideal] ep  74  loss 0.00043  lr 2.91e-05  val MAE 0.072 C  p95 0.211  max 1.04  (941s)
+[stage1_ideal] ep  75  loss 0.00042  lr 2.02e-05  val MAE 0.072 C  p95 0.215  max 1.02  (954s)
+[stage1_ideal] ep  76  loss 0.00041  lr 1.29e-05  val MAE 0.068 C  p95 0.193  max 0.91  (968s)
+[stage1_ideal] ep  77  loss 0.00042  lr 7.29e-06  val MAE 0.064 C  p95 0.195  max 0.88  (982s) *
+[stage1_ideal] ep  78  loss 0.00041  lr 3.24e-06  val MAE 0.066 C  p95 0.191  max 0.97  (995s)
+[stage1_ideal] ep  79  loss 0.00041  lr 8.11e-07  val MAE 0.065 C  p95 0.192  max 0.90  (1008s)
+[stage1_ideal] ep  80  loss 0.00039  lr 0.00e+00  val MAE 0.065 C  p95 0.192  max 0.92  (1020s)
+[stage1_ideal] best val MAE 0.064 C at epoch 77
+stage1 best on noisy val (before fine-tuning): 0.111 C
+[stage2_noisy] ep   1  loss 0.00176  lr 7.00e-04  val MAE 0.192 C  p95 0.522  max 1.74  (13s) *
+[stage2_noisy] ep   2  loss 0.00359  lr 7.00e-04  val MAE 0.207 C  p95 0.573  max 2.78  (26s)
+[stage2_noisy] ep   3  loss 0.00293  lr 6.98e-04  val MAE 0.184 C  p95 0.495  max 11.32  (39s) *
+[stage2_noisy] ep   4  loss 0.00190  lr 6.96e-04  val MAE 0.128 C  p95 0.353  max 1.33  (52s) *
+[stage2_noisy] ep   5  loss 0.00167  lr 6.92e-04  val MAE 0.166 C  p95 0.431  max 1.21  (64s)
+[stage2_noisy] ep   6  loss 0.00150  lr 6.88e-04  val MAE 0.140 C  p95 0.404  max 1.31  (77s)
+[stage2_noisy] ep   7  loss 0.00153  lr 6.82e-04  val MAE 0.170 C  p95 0.434  max 1.31  (89s)
+[stage2_noisy] ep   8  loss 0.00137  lr 6.76e-04  val MAE 0.136 C  p95 0.362  max 1.41  (102s)
+[stage2_noisy] ep   9  loss 0.00142  lr 6.69e-04  val MAE 0.141 C  p95 0.335  max 1.51  (115s)
+[stage2_noisy] ep  10  loss 0.00162  lr 6.61e-04  val MAE 0.288 C  p95 0.829  max 2.29  (128s)
+[stage2_noisy] ep  11  loss 0.00225  lr 6.52e-04  val MAE 0.140 C  p95 0.379  max 1.79  (141s)
+[stage2_noisy] ep  12  loss 0.00141  lr 6.42e-04  val MAE 0.154 C  p95 0.412  max 1.34  (154s)
+[stage2_noisy] ep  13  loss 0.00149  lr 6.31e-04  val MAE 0.109 C  p95 0.325  max 1.91  (167s) *
+[stage2_noisy] ep  14  loss 0.00128  lr 6.19e-04  val MAE 0.143 C  p95 0.368  max 1.53  (181s)
+[stage2_noisy] ep  15  loss 0.00126  lr 6.07e-04  val MAE 0.196 C  p95 0.536  max 1.11  (194s)
+[stage2_noisy] ep  16  loss 0.00137  lr 5.94e-04  val MAE 0.139 C  p95 0.350  max 1.78  (206s)
+[stage2_noisy] ep  17  loss 0.00111  lr 5.80e-04  val MAE 0.128 C  p95 0.329  max 1.49  (218s)
+[stage2_noisy] ep  18  loss 0.00125  lr 5.66e-04  val MAE 0.109 C  p95 0.303  max 1.53  (231s)
+[stage2_noisy] ep  19  loss 0.00117  lr 5.51e-04  val MAE 0.153 C  p95 0.473  max 1.29  (244s)
+[stage2_noisy] ep  20  loss 0.00101  lr 5.36e-04  val MAE 0.113 C  p95 0.327  max 1.17  (258s)
+[stage2_noisy] ep  21  loss 0.00095  lr 5.20e-04  val MAE 0.104 C  p95 0.283  max 1.40  (271s) *
+[stage2_noisy] ep  22  loss 0.00088  lr 5.03e-04  val MAE 0.097 C  p95 0.274  max 1.31  (285s) *
+[stage2_noisy] ep  23  loss 0.00089  lr 4.86e-04  val MAE 0.132 C  p95 0.345  max 1.35  (299s)
+[stage2_noisy] ep  24  loss 0.00107  lr 4.69e-04  val MAE 0.138 C  p95 0.368  max 1.24  (312s)
+[stage2_noisy] ep  25  loss 0.00088  lr 4.51e-04  val MAE 0.104 C  p95 0.331  max 1.97  (325s)
+[stage2_noisy] ep  26  loss 0.00085  lr 4.33e-04  val MAE 0.091 C  p95 0.253  max 1.50  (338s) *
+[stage2_noisy] ep  27  loss 0.00072  lr 4.15e-04  val MAE 0.101 C  p95 0.298  max 1.40  (352s)
+[stage2_noisy] ep  28  loss 0.00072  lr 3.96e-04  val MAE 0.144 C  p95 0.407  max 1.51  (365s)
+[stage2_noisy] ep  29  loss 0.00064  lr 3.78e-04  val MAE 0.109 C  p95 0.305  max 1.65  (377s)
+[stage2_noisy] ep  30  loss 0.00066  lr 3.59e-04  val MAE 0.129 C  p95 0.353  max 1.38  (390s)
+[stage2_noisy] ep  31  loss 0.00067  lr 3.41e-04  val MAE 0.126 C  p95 0.373  max 1.18  (403s)
+[stage2_noisy] ep  32  loss 0.00061  lr 3.22e-04  val MAE 0.114 C  p95 0.303  max 1.22  (416s)
+[stage2_noisy] ep  33  loss 0.00061  lr 3.04e-04  val MAE 0.108 C  p95 0.372  max 1.10  (429s)
+[stage2_noisy] ep  34  loss 0.00054  lr 2.85e-04  val MAE 0.103 C  p95 0.343  max 1.53  (442s)
+[stage2_noisy] ep  35  loss 0.00051  lr 2.67e-04  val MAE 0.102 C  p95 0.317  max 1.36  (455s)
+[stage2_noisy] ep  36  loss 0.00047  lr 2.49e-04  val MAE 0.107 C  p95 0.280  max 1.31  (468s)
+[stage2_noisy] ep  37  loss 0.00048  lr 2.31e-04  val MAE 0.089 C  p95 0.239  max 1.39  (480s) *
+[stage2_noisy] ep  38  loss 0.00046  lr 2.14e-04  val MAE 0.092 C  p95 0.277  max 1.33  (494s)
+[stage2_noisy] ep  39  loss 0.00042  lr 1.97e-04  val MAE 0.083 C  p95 0.239  max 1.31  (506s) *
+[stage2_noisy] ep  40  loss 0.00043  lr 1.80e-04  val MAE 0.096 C  p95 0.292  max 1.28  (520s)
+[stage2_noisy] ep  41  loss 0.00042  lr 1.64e-04  val MAE 0.097 C  p95 0.278  max 1.22  (533s)
+[stage2_noisy] ep  42  loss 0.00038  lr 1.49e-04  val MAE 0.101 C  p95 0.299  max 1.28  (546s)
+[stage2_noisy] ep  43  loss 0.00036  lr 1.34e-04  val MAE 0.077 C  p95 0.224  max 1.39  (558s) *
+[stage2_noisy] ep  44  loss 0.00036  lr 1.20e-04  val MAE 0.078 C  p95 0.233  max 1.21  (571s)
+[stage2_noisy] ep  45  loss 0.00034  lr 1.06e-04  val MAE 0.091 C  p95 0.250  max 1.20  (585s)
+[stage2_noisy] ep  46  loss 0.00033  lr 9.28e-05  val MAE 0.083 C  p95 0.236  max 1.24  (598s)
+[stage2_noisy] ep  47  loss 0.00033  lr 8.06e-05  val MAE 0.097 C  p95 0.279  max 1.22  (612s)
+[stage2_noisy] ep  48  loss 0.00030  lr 6.91e-05  val MAE 0.082 C  p95 0.242  max 1.32  (627s)
+[stage2_noisy] ep  49  loss 0.00029  lr 5.83e-05  val MAE 0.095 C  p95 0.281  max 1.28  (642s)
+[stage2_noisy] ep  50  loss 0.00029  lr 4.85e-05  val MAE 0.087 C  p95 0.258  max 1.24  (655s)
+[stage2_noisy] ep  51  loss 0.00028  lr 3.94e-05  val MAE 0.089 C  p95 0.252  max 1.24  (670s)
+[stage2_noisy] ep  52  loss 0.00027  lr 3.13e-05  val MAE 0.086 C  p95 0.252  max 1.35  (683s)
+[stage2_noisy] ep  53  loss 0.00027  lr 2.40e-05  val MAE 0.084 C  p95 0.240  max 1.32  (696s)
+[stage2_noisy] ep  54  loss 0.00026  lr 1.77e-05  val MAE 0.092 C  p95 0.252  max 1.31  (709s)
+[stage2_noisy] ep  55  loss 0.00026  lr 1.23e-05  val MAE 0.087 C  p95 0.254  max 1.32  (722s)
+[stage2_noisy] ep  56  loss 0.00026  lr 7.91e-06  val MAE 0.085 C  p95 0.249  max 1.25  (734s)
+[stage2_noisy] ep  57  loss 0.00025  lr 4.46e-06  val MAE 0.089 C  p95 0.250  max 1.25  (746s)
+[stage2_noisy] ep  58  loss 0.00026  lr 1.98e-06  val MAE 0.084 C  p95 0.248  max 1.28  (759s)
+[stage2_noisy] early stop: no val improvement for 15 epochs
+[stage2_noisy] best val MAE 0.077 C at epoch 43
+stage2 best on ideal val (after fine-tuning): 0.074 C
+profiles ready in 8s: ideal/val=1500, ideal/test=1500, noisy/val=1500, noisy/test=1500
+stage1_ideal  on ideal val : MAE 0.064 C  p95 0.195  max 0.88
+stage1_ideal  on ideal test: MAE 0.079 C  p95 0.183  max 28.70
+stage1_ideal  on noisy val : MAE 0.111 C  p95 0.376  max 1.28
+stage1_ideal  on noisy test: MAE 0.117 C  p95 0.348  max 9.09
+stage2_noisy  on ideal val : MAE 0.074 C  p95 0.220  max 1.13
+stage2_noisy  on ideal test: MAE 0.094 C  p95 0.204  max 34.27
+stage2_noisy  on noisy val : MAE 0.077 C  p95 0.224  max 1.39
+stage2_noisy  on noisy test: MAE 0.092 C  p95 0.229  max 22.63
