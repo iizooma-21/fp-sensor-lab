@@ -1,8 +1,8 @@
 # FPI Sensor Lab: Material Property Sources
 
-Version 2 · 14 Dec 2026 · replaces "FPI Sensor Lab: Cavity Material Specifications" (9 Dec 2026) as the source record
+Version 2.1 · 14 Dec 2026 · replaces "FPI Sensor Lab: Cavity Material Specifications" (9 Dec 2026) as the source record
 
-This document lists every material property value that the FPI Sensor Lab uses in a calculation, where it sits in the code, and where it comes from. It was checked against the code on `main` at commit `f191c1d` (PR #5) and, where a source is online, against that source on 14 Dec 2026.
+This document lists every material property value that the FPI Sensor Lab uses in a calculation, where it sits in the code, and where it comes from. It was checked against the code on `main` at commit `f191c1d` (PR #5), updated for the Andover spacer data (PR #7) and, where a source is online, against that source on 14 Dec 2026.
 
 ## How to read the status tags
 
@@ -19,8 +19,9 @@ This document lists every material property value that the FPI Sensor Lab uses i
 
 **Result of checking the 9 Dec document against the current code.** All of its numbers for fused silica, Borofloat 33 and the two n_eff = 1.45 / 2.05 composites are still the values the code uses (n, dn/dT, α, R, sensitivity, FSR example table). Nothing in it is wrong numerically. Two things in it are now out of date:
 
-1. **CHANGED:** The n_eff = 1.45 and 2.05 composites are now attributed to the **Andover** 2019 standard bandpass catalogue, not to Newport, and are labelled "Composite material with n_eff = …" without a vendor name. The Visualization tab still cites the Newport laser-line page for these two n_eff values (see section 9).
-2. **NEW:** The site now also has five Newport composites (n_eff = 1.47, 1.50, 1.55, 1.79, 2.00), a per-material hysteresis default, two new fused-silica product lines (Edmund Optics uncoated windows and LightMachinery coated etalons), and an Assumptions tab. None of these are in the 9 Dec document.
+1. **CHANGED:** The n_eff = 1.45 and 2.05 composites are now attributed to the **Andover** 2019 standard bandpass catalogue, not to Newport, and are labelled "Composite material with n_eff = …" without a vendor name. The Visualization tab now cites Andover for them too.
+2. **CHANGED (PR #7):** The Andover composites no longer use R = 0.90 and the filter thickness as the cavity. Each filter now uses its thin-film spacer, of an order inferred by simulation in "Andover_Type2_spacer_data.xlsx", with R derived from its finesse (section 5.2).
+3. **NEW:** The site now also has five Newport composites (n_eff = 1.47, 1.50, 1.55, 1.79, 2.00), a per-material hysteresis default, two new fused-silica product lines (Edmund Optics uncoated windows and LightMachinery coated etalons), and an Assumptions tab. None of these are in the 9 Dec document.
 
 **Things that were never documented and are documented here for the first time:** the mechanical constants E, ν and ρ (used only for the diaphragm-resonance check), the custom-material defaults, and the constants of the trained temperature model.
 
@@ -96,17 +97,27 @@ Code: `BPF_SHIFT_NM_PER_C`, `BPF_SHIFT_RANGE_NM_PER_C`, `material_optics()` in `
 | Operating temperature range | −50 to +100 °C (warning above it) | Newport [5] | VERIFIED |
 | Reversible below | 125 °C (warning above it) | Omega Optical [13]: "below about 125 C, wavelength shifts are fully reversible"; annealing shifts 125–550 °C | **NEW**, VERIFIED |
 
-### 5.2 Andover composites, n_eff = 1.45 and 2.05 (**CHANGED** attribution)
+### 5.2 Andover composites, n_eff = 1.45 and 2.05 (**CHANGED** attribution and, in PR #7, cavity model)
 
-Code: `_AND_SPECS` and the "Andover composites" loop in `core/databases.py`; `bpf145` / `bpf205` in the simulator.
+Code: `_AND_SPECS`, `core/data/andover_spacers.csv` (from the project sheet "Andover_Type2_spacer_data.xlsx", Dec 2026), `ANDOVER_PRODUCTS` and the "Andover composites" loop in `core/databases.py`. In the Visualization tab they are handed over as an injected material with the selected filter's R (the standalone `bpf145` / `bpf205` options keep R = 0.90 as a placeholder).
+
+Andover publishes CWL, FWHM, minimum transmission, n* and thickness, but **not** the spacer material, index, order or thickness. The spacer sheet reconstructs them by characteristic-matrix simulation of a two-cavity design (HL)ᵖH [spacer] H(LH)ᵖ with ZnS (Sellmeier, bulk) and cryolite (n = 1.35), cemented between n = 1.52 glass, s/p averaged, n* taken from the 10° angle shift. The order m whose simulated n* is closest to the catalogue n* is used.
 
 | Property | n_eff = 1.45 | n_eff = 2.05 | Source | Status |
 | --- | --- | --- | --- | --- |
 | Effective index n_eff | 1.45 | 2.05 | Andover 2019 Standard Bandpass catalogue (as entered in `_AND_SPECS`: 12 filter types at 1.45, 27 at 2.05, each in 12.5 / 25 / 50 mm) [6] | **CHANGED** (was cited as Newport laser-line page). UNVERIFIED: Andover's current online selection guide gives the angle formula but no n* numbers |
-| Face reflectivity R | 0.90 | 0.90 | Project choice; consistent with a quarter-wave stack of 4–5 layer pairs (Macleod [9]) | ASSUMPTION (unchanged) |
-| Cavity length | = filter thickness (5.4–7.9 mm) | same | Andover catalogue thickness | **NEW**, ASSUMPTION (the real cavity is the thin-film spacer) |
+| Catalogue columns in the spacer sheet | CWL, FWHM, min. T, n*, thickness, part numbers | same | Andover_2.pdf extract [6] | Checked: all 39 rows identical to `_AND_SPECS` |
+| Spacer material / index n_s | cryolite Na₃AlF₆, 1.35 | ZnS, 2.27–2.43 (Sellmeier at CWL) | Spacer sheet [17] | **NEW**, ASSUMPTION (inferred; Andover does not publish it). Only the ZnS / cryolite pair reaches n* = 1.45 and 2.05 in the sheet's model |
+| Spacer order m | 3–6 | 1–4 | Spacer sheet, n*-matched order [17] | **NEW**, ASSUMPTION. Confidence High 10, Medium 13, Low 16 of 39 (Low where the bandwidth-matched order disagrees) |
+| Physical spacer thickness d | m·CWL/(2 n_s): 600–809 nm per cavity | m·CWL/(2 n_s): 100–1467 nm per cavity | Spacer sheet [17] | DERIVED from an ASSUMPTION; shown in Market Validation only |
+| Cavity length L₀ used | m·CWL/(2 n_eff), 0.56–0.75 µm | m·CWL/(2 n_eff), 0.12–1.63 µm | Same optical thickness m·CWL/2 written at n_eff | **CHANGED** (was the filter thickness 5.4–7.9 mm), DERIVED |
+| Finesse | CWL/(m·FWHM) | same | Equivalent single-cavity model (FSR ≈ CWL/m) | **NEW**, DERIVED |
+| Face reflectivity R | 0.731–0.973 per filter (median shown in the Theory table) | 0.901–0.994 per filter | from finesse = π√R/(1 − R); the filter nearest the laser (or matching L₀) is used | **CHANGED** (was 0.90 assumed), DERIVED from an ASSUMPTION |
+| Part thickness (diaphragm check only) | 5.4–6.9 mm | 5.9–7.9 mm | Andover catalogue | VERIFIED against the catalogue extract |
 | E / ν / ρ | 70 GPa / 0.20 / 2200 kg/m³ | 70 GPa / 0.25 / 2500 kg/m³ | No source | **NEW to this doc**, ASSUMPTION |
 | Hysteresis default | ≤ 0.14 % FS | ≤ 0.14 % FS | Section 7 | **NEW**, ASSUMPTION |
+
+**Check of the spacer sheet (PR #7).** The thicknesses follow d = m·CWL/(2 n_s) in every row. An independent characteristic-matrix calculation of the sheet's stated design reproduced its model n* and FWHM to within 0.01–0.11 in n* and about 10 % in FWHM for five spot-checked filters (633FS01, 405FS05, 577FS05, 514FS01, 550FS10); the largest difference is in a Low-confidence row. The sheet is a consistent model estimate, not manufacturer data: measuring n* (tilt a filter by 10–15°) or asking Andover for the design would confirm the orders.
 
 ### 5.3 Newport composites, n_eff = 1.47, 1.50, 1.55, 1.79, 2.00 (**NEW**)
 
@@ -185,7 +196,7 @@ Treat 0.14 % FS as an optimistic placeholder until each part is cycled in a temp
 | A5 | Fused-silica dn/dT at 1550 nm used at all wavelengths | S at short λ (likely understated) | 9 Dec, now flagged |
 | A6 | Composite k = 0.015 nm/°C, positive, linear, same for every model | Δλ, ΔT (up to ±33 %) | 9 Dec |
 | A7 | Composite α = 0 (expansion inside effective dn/dT) | Δn slider only | 9 Dec |
-| A8 | Andover composite R = 0.90; cavity length = filter thickness | Finesse; FSR | R: 9 Dec. Thickness: **NEW** |
+| A8 | Andover composites: spacer material and order inferred by thin-film simulation (spacer sheet); one equivalent cavity of that order, R from CWL/(m·FWHM) | R, L₀, FSR | **CHANGED** in PR #7 (was R = 0.90, cavity = filter thickness) |
 | A9 | Newport composites: one equivalent cavity, spacer order m = 1, R from CWL/FWHM | R, L₀, FSR | **NEW** |
 | A10 | n* (Newport's angle-tuning index) used as the cavity index | FSR, effective dn/dT | **NEW** |
 | A11 | Hysteresis default ≤ 0.14 % FS for every material | Virtual calibration hysteresis | **NEW** |
@@ -198,10 +209,11 @@ Treat 0.14 % FS as an optimistic placeholder until each part is cycled in a temp
 These were found during the check. They are not fixed in this PR, which adds documentation only.
 
 1. **Fused-silica Poisson's ratio:** code 0.17, Corning 0.16 [3]. Only affects the diaphragm-resonance check (under 0.5 % change in f₁). Suggest changing to 0.16.
-2. **Visualization tab cites Newport for n_eff 1.45 / 2.05:** the simulator's spec rows link the Newport laser-line page, while the Sensor Lab and Theory tab now say Andover. Suggest one attribution in both places.
+2. ~~**Visualization tab cites Newport for n_eff 1.45 / 2.05.**~~ Fixed in PR #7: the simulator now cites Andover and uses the selected filter's R.
 3. **Borofloat strain point 518 °C** in the hysteresis note is not in the cited SCHOTT sheet, which gives T_g = 525 °C and annealing point 560 °C. Suggest citing T_g = 525 °C instead, or adding a source for 518 °C.
 4. **Fused-silica dn/dT at visible wavelengths:** Rego [2] reports 8.74 × 10⁻⁶ in the visible for Corning 7980, and Corning's brochure gives about 10 ppm/°C at 633 nm (measured differently). At 633 nm the lab may understate S by roughly 5–20 %. Suggest a wavelength-dependent dn/dT, or a stated uncertainty band at short wavelengths.
-5. **n* used as the cavity index:** the project's Newport sheet says n* is for angle tuning only and does not describe the spacer. The temperature sensitivity is unaffected (S = k), but the FSR and L₀ of the Newport composites rest on this.
+5. **n* used as the cavity index:** the project's Newport sheet says n* is for angle tuning only and does not describe the spacer. The temperature sensitivity is unaffected (S = k). The FSR is set by the optical thickness m·CWL/2, so it does not depend on this choice, but the L₀ displayed for both Newport and Andover composites is the length at n_eff, not the physical spacer thickness (for Andover the physical d is also shown).
+9. **Andover spacer orders are inferred**, with Low confidence for 16 of 39 filters, mostly the 1 nm FWHM laser-line filters and the near-IR filters. The FSR (≈ CWL/m) and R depend on m.
 6. **Hysteresis sources:** Zou et al. 2012 does not report hysteresis; suggest describing the Borofloat value as "assumed equal to silica" rather than "supported by".
 7. **Reference typo:** Theory > References item 20 reads "Takashashi"; it should be "Takahashi".
 8. **Andover n_eff values** could not be re-checked online (the current Andover selection guide gives no n* numbers). Keep the 2019 catalogue PDF with the project files as the record.
@@ -226,3 +238,4 @@ Checked on 14 Dec 2026 unless marked.
 14. T. K. Stolberg-Rohr, G. J. Hawkins, "Spectral design of temperature-invariant narrow bandpass filters for the mid-infrared," *Opt. Express* 23(1), 580–596 (2015). https://doi.org/10.1364/OE.23.000580
 15. H. Takahashi, "Temperature stability of thin-film narrow-bandpass filters produced by ion-assisted deposition," *Appl. Opt.* 34(4), 667–675 (1995). Film-thickness expansion and the α = 0 choice (not re-fetched).
 16. Laser Components, *Bandpass Filters – General Information*, https://www.lasercomponents.com/fileadmin/user_upload/home/Datasheets/diverse-filters/bandpass-filters-general.pdf. Positive temperature coefficient, ~0.01 nm/°C typical (cited in the 9 Dec document; not re-fetched).
+17. Project sheet "Andover_Type2_spacer_data.xlsx" (Dec 2026): spacer type, material, index, order and thickness for the 39 Andover Type 2 filters, inferred by thin-film simulation from the catalogue n* and FWHM; stored as `core/data/andover_spacers.csv`. Uses the ZnS Sellmeier fit of Klein et al. as tabulated on refractiveindex.info, and Macleod [9] for the characteristic matrix.

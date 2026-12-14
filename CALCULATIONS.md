@@ -21,19 +21,27 @@ S  = λ · (dn/dT / n + α) · 1000        [pm/°C, λ in nm]
 |---|---|---|---|---|---|
 | Fused silica | Malitson Sellmeier, 1.44402 at 1550 nm | 8.3×10⁻⁶ | 0.55×10⁻⁶ | Fresnel ((n−1)/(n+1))², 0.0330 | 9.76 pm/°C |
 | Borofloat 33 | silica Sellmeier + 0.01293, 1.45695 at 1550 nm | 3.0×10⁻⁶ (estimate) | 3.25×10⁻⁶ | Fresnel, 0.0346 | 8.23 pm/°C |
-| Composite material with n_eff=1.45 / 2.05 (Andover) | 1.45 / 2.05 | n_eff·k/λ | 0 (included in dn/dT) | 0.90 (assumed) | 15.0 pm/°C |
+| Composite material with n_eff=1.45 / 2.05 (Andover) | 1.45 / 2.05 | n_eff·k/λ | 0 (included in dn/dT) | equivalent R of the selected filter (0.73–0.99) | 15.0 pm/°C |
 | Composite material with n_eff=1.47 / 1.50 / 1.55 / 1.79 / 2.00 (Newport) | n* from the Newport catalogue | n_eff·k/λ | 0 (included in dn/dT) | equivalent R of the selected filter (0.58–0.97) | 15.0 pm/°C |
 
-**Newport composites.** Each 10BPF filter is treated as one equivalent Fabry–Pérot cavity whose
-spacer (order m = 1) is the cavity:
+**Thin-film composites.** Each Newport or Andover filter is treated as one equivalent
+Fabry–Pérot cavity whose spacer of order m is the cavity:
 
 ```
-L0 = m·CWL / (2 n_eff)          (e.g. 10BPF10-630: 630/(2·2.00) = 157.5 nm)
-FSR ≈ CWL / m,   F = FSR / FWHM,   √R = (√(π² + 4F²) − π) / (2F)
+L0 = m·CWL / (2 n_eff)          (e.g. Newport 10BPF10-630, m = 1: 630/(2·2.00) = 157.5 nm;
+                                 Andover 633FS01, m = 2: 2·632.8/(2·2.05) = 308.7 nm)
+FSR ≈ CWL / m,   F = CWL / (m·FWHM),   √R = (√(π² + 4F²) − π) / (2F)
 ```
+
+Newport: m = 1 (Newport effective-index sheet). Andover: Andover does not publish its spacers;
+m comes from "Andover_Type2_spacer_data.xlsx", which infers it by thin-film simulation of a
+two-cavity ZnS / cryolite design (the order whose simulated n* is closest to the catalogue n*;
+n* = 1.45 → cryolite spacer, m = 3–6; n* = 2.05 → ZnS spacer, m = 1–4). The physical spacer
+thickness d = m·CWL/(2 n_s) is shown in Market Validation; the calculation uses L0 at n_eff, which
+keeps the spacer's optical thickness m·CWL/2.
 
 The laser must sit inside the passband: |λ − CWL| ≤ FWHM/2 + CWL tolerance. The diaphragm
-resonance uses the laminated part thickness (0.25 in., 0.30 in. for the 310–400 nm models).
+resonance uses the part thickness (Newport 0.25 / 0.30 in., Andover 5.4–7.9 mm).
 
 **Hysteresis default.** ≤ 0.14 % FS for every built-in material: the detection bound of
 Zhang et al., Micromachines 12, 234 (2021), who saw no hysteresis in a silica FPI over 100–1100 °C
@@ -239,10 +247,10 @@ FPI and laser products.
 
 ## Note: bandpass-filter cavity lengths
 
-The Newport composites use the filter's thin-film spacer (L0 = CWL/(2 n_eff), a few hundred nm)
-as the cavity, so their FSR is about one CWL and the one-FSR check passes over the whole rated
-range. The Andover composites still use the substrate thickness (5.4–7.9 mm) as the cavity length
-and therefore fail the one-FSR check except over ~1–2 °C.
+Both the Newport and the Andover composites use the filter's thin-film spacer as the cavity
+(a few hundred nm to ~1.5 µm), so their FSR is about CWL/m and the one-FSR check passes over
+the whole rated range. The Andover spacer orders are model estimates (confidence High 10,
+Medium 13, Low 16 of 39 filters).
 
 ---
 
